@@ -391,7 +391,7 @@ async function refreshAccount() {
   setState(st.ok ? 'awake · listening' : 'awake · needs sign-in');
   return st;
 }
-$('#acct-login').onclick = () => { N.login(); say('A Terminal window opened. Choose your Claude account with the arrow keys and press Enter — then your browser opens to Authorize. If it doesn\'t, copy the link Terminal shows into Safari. Come back when it says Login successful.'); S.waitLogin = true; };
+$('#acct-login').onclick = () => { N.login(); say('A Terminal window opened. Choose your Claude account with the arrow keys and press Enter — the sign-in page then opens right here inside Nova. Click Authorize and I\'ll take it from there.'); S.waitLogin = true; };
 $('#acct-check').onclick = refreshAccount;
 $('#acct-save').onclick = async () => { const k = $('#acct-key').value.trim(); if (!k) return; await N.setKey(k); $('#acct-key').value = ''; refreshAccount(); };
 $('#acct-clear').onclick = async () => { await N.setKey(''); refreshAccount(); };
@@ -531,3 +531,5 @@ $('#me-out').onclick = async () => { await N.signOut(); location.reload(); };
   else setAuthMode(localStorage.getItem('nova:hasAccount') ? 'in' : 'up');
 })();
 N.on('noop', () => {});
+
+N.on('login:done', () => refreshAccount().then(st => { if (st && st.ok) { S.waitLogin = false; say('You\'re signed in. I\'m fully awake now — what are we building?'); } }));

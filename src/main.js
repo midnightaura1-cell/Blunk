@@ -187,10 +187,38 @@ ipcMain.handle('account:status', async () => {
   if (/not logged in|\/login|authentication|invalid api key/i.test(r.out)) return { ok: false };
   return { ok: r.ok, how: 'Claude account', out: r.out.slice(-200) };
 });
+const LOGIN_URL_FILE = path.join(os.tmpdir(), 'nova-login-url.txt');
+let loginPoll;
+function watchLoginUrl() {
+  clearInterval(loginPoll); const t0 = Date.now();
+  loginPoll = setInterval(() => {
+    if (Date.now() - t0 > 10 * 60e3) return clearInterval(loginPoll);
+    let url; try { url = fs.readFileSync(LOGIN_URL_FILE, 'utf8').trim(); } catch { return; }
+    if (!/^https:\/\//.test(url)) return;
+    clearInterval(loginPoll); try { fs.unlinkSync(LOGIN_URL_FILE); } catch {}
+    openLoginWindow(url);
+  }, 400);
+}
+function openLoginWindow(url) {
+  const w = new BrowserWindow({ width: 520, height: 720, parent: win, title: 'Sign in to Claude — Nova Code', backgroundColor: '#000',
+    webPreferences: { contextIsolation: true, sandbox: true, partition: 'persist:nova-login' } });
+  w.setMenuBarVisibility(false);
+  // when the page returns to the engine's local callback, sign-in is complete
+  w.webContents.on('did-navigate', (_e, u) => { if (/^http:\/\/(localhost|127\.0\.0\.1)/.test(u)) setTimeout(() => { if (!w.isDestroyed()) w.close(); }, 1500); });
+  w.webContents.setWindowOpenHandler(({ url: u }) => { w.loadURL(u); return { action: 'deny' }; });
+  w.on('closed', () => send('login:done'));
+  w.loadURL(url); w.focus();
+}
 ipcMain.handle('account:login', () => {
   // A .command file opens in Terminal without needing macOS "control Terminal" permission.
   const f = path.join(os.tmpdir(), 'nova-signin.command');
+  // BROWSER hook: the sign-in link is handed to Nova and opened inside the app instead of Safari/Chrome.
+  const hook = path.join(os.tmpdir(), 'nova-open-url.sh');
+  fs.writeFileSync(hook, `#!/bin/sh\nprintf '%s' "$1" > "${LOGIN_URL_FILE}"\n`, { mode: 0o755 });
+  try { fs.unlinkSync(LOGIN_URL_FILE); } catch {}
+  watchLoginUrl();
   fs.writeFileSync(f, `#!/bin/zsh -l
+export BROWSER="${hook}"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
 clear
 echo "✦ Nova Code — connect your Claude account"
@@ -200,8 +228,8 @@ if ! command -v claude >/dev/null 2>&1; then
   npm install -g @anthropic-ai/claude-code || { echo "Install failed. Install Node.js from nodejs.org, then try again."; read; exit 1; }
 fi
 echo "1) Pick 'Claude account with subscription' (or Console) with the arrow keys and press Enter."
-echo "2) Your browser opens — click Authorize."
-echo "   If it does not open, copy the link shown below into Safari."
+echo "2) The sign-in page opens inside Nova Code — click Authorize there."
+echo "   If a code is shown, copy it and paste it back here."
 echo "3) When it says Login successful, type /exit and close this window."
 echo ""
 cd "$HOME/NovaProjects" 2>/dev/null || cd "$HOME"
