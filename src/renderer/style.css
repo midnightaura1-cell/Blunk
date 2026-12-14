@@ -333,3 +333,6 @@ webview{position:absolute;inset:0;width:100%;height:100%;display:flex}
 .itabs button.on{background:#fff;color:#000;border-color:#fff}
 .plugtag{cursor:pointer;font-size:11px;color:var(--mut)}.plugtag:empty{display:none}
 .vin .card input,.vin .card textarea{background:#000;border:1px solid #333;border-radius:8px;color:#fff;padding:8px 10px;font:inherit;outline:0}
+
+.key-f a{float:right;cursor:pointer;color:#fff;text-decoration:underline;font-size:11px}
+.key-note{display:block;color:#777;font-size:11px;margin:-4px 0 10px;line-height:1.4}

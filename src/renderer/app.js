@@ -454,13 +454,12 @@ N.on('agent:done', ({ login }) => {
   if (!login) return;
   hideTyping(); $('#heart').classList.remove('alive'); setState('awake · needs sign-in');
   const c = document.createElement('div'); c.className = 'login-card';
-  c.innerHTML = '<b>✦ I need to sign in before I can build</b><p>Connect your Claude account once (opens Terminal + browser), or paste an API key in Settings.</p><div class="row2"><button class="pill">Sign in with Claude</button><button class="pill ghost">Use API key</button></div>';
-  c.querySelectorAll('button')[0].onclick = () => $('#acct-login').click();
-  c.querySelectorAll('button')[1].onclick = () => openSettings('acct');
+  c.innerHTML = '<b>✦ I need to sign in before I can build</b><p>Your Anthropic API key is missing or not working. Add it once and I\'m ready.</p><div class="row2"><button class="pill">Add API key</button></div>';
+  c.querySelector('button').onclick = () => openSettings('acct');
   chat.appendChild(c); chat.scrollTop = chat.scrollHeight;
 });
 updateModelPill();
-setTimeout(async () => { while (!S.user) await new Promise(r => setTimeout(r, 500)); await new Promise(r => setTimeout(r, 6000)); refreshAccount().then(st => { if (!st.ok) say('One thing before we start: I\'m not signed in yet. Click ⚙ → Account → "Sign in with Claude" (or paste an API key), and I\'ll be fully awake.'); }); }, 0);
+setTimeout(async () => { while (!S.user) await new Promise(r => setTimeout(r, 500)); await new Promise(r => setTimeout(r, 6000)); refreshAccount().then(st => { if (!st.ok) say('Heads up: your API key isn\'t working right now. Check it in ⚙ Settings → Engine.'); }); }, 0);
 
 
 // ================= Chat ⇄ Build =================
@@ -493,9 +492,12 @@ function setAuthMode(m) {
   $('#a-go').textContent = m === 'up' ? 'Create account' : 'Sign in';
   $('#auth-sub').textContent = m === 'up' ? 'Create your Nova account — it takes 10 seconds.' : 'Welcome back. Sign in to start building.';
   $('#a-pw').autocomplete = m === 'up' ? 'new-password' : 'current-password';
+  if (typeof showKeyField === 'function') showKeyField(m === 'up' || S.needKey);
   $('#a-err').textContent = ''; (m === 'up' ? $('#a-name') : $('#a-email')).focus();
 }
 document.querySelectorAll('.auth-tabs button').forEach(b => b.onclick = () => setAuthMode(b.dataset.a));
+function showKeyField(on) { $('#a-key-f').classList.toggle('hidden', !on); $('#a-key-note').classList.toggle('hidden', !on); if (on && authMode === 'in') $('#a-key').focus(); }
+$('#a-getkey').onclick = (e) => { e.preventDefault(); N.openSafari('https://console.anthropic.com/settings/keys'); };
 $('#a-eye').onclick = () => { const p = $('#a-pw'); p.type = p.type === 'password' ? 'text' : 'password'; $('#a-eye').textContent = p.type === 'password' ? 'show' : 'hide'; };
 $('#a-pw').addEventListener('input', () => {
   const v = $('#a-pw').value; let sc = 0;
@@ -506,10 +508,13 @@ $('#a-pw').addEventListener('input', () => {
 function authError(msg) { const e = $('#a-err'); e.textContent = msg; e.classList.remove('shake'); void e.offsetWidth; e.classList.add('shake'); }
 $('#auth-form').onsubmit = async (e) => {
   e.preventDefault(); const go = $('#a-go'); go.disabled = true;
-  const data = { name: $('#a-name').value, email: $('#a-email').value, password: $('#a-pw').value };
+  const data = { name: $('#a-name').value, email: $('#a-email').value, password: $('#a-pw').value, apiKey: $('#a-key').value.trim() };
+  go.textContent = 'Checking…';
   const r = authMode === 'up' ? await N.register(data) : await N.signIn(data);
-  go.disabled = false;
+  go.disabled = false; setAuthMode(authMode);
+  if (r.needKey) { S.needKey = true; showKeyField(true); }
   if (r.error) return authError(r.error);
+  $('#a-key').value = '';
   localStorage.setItem('nova:hasAccount', '1'); enterApp(r.user, authMode === 'up');
 };
 function enterApp(user, isNew) {

@@ -46,25 +46,43 @@ const readUsers = () => { try { return JSON.parse(fs.readFileSync(USERS(), 'utf8
 const writeUsers = (u) => fs.writeFileSync(USERS(), JSON.stringify(u, null, 2), { mode: 0o600 });
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString('hex');
 const pub = (u) => u && ({ name: u.name, email: u.email, created: u.created });
-ipcMain.handle('auth:session', () => { const s = loadSettings(); const u = readUsers()[s.session]; return pub(u) || null; });
-ipcMain.handle('auth:register', (_e, { name, email, password }) => {
+// One sign-in for both Nova and the AI engine: each account carries its own Anthropic API key (Keychain-encrypted).
+const encKey = (k) => safeStorage.encryptString(k).toString('base64');
+async function checkKey(key) {
+  key = String(key || '').trim();
+  if (!/^sk-ant-[\w-]{20,}$/.test(key)) return { error: 'That doesn\'t look like an Anthropic API key — it starts with sk-ant-' };
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/models?limit=1', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } });
+    if (r.status === 401 || r.status === 403) return { error: 'Anthropic says this key isn\'t valid. Copy it again from console.anthropic.com.' };
+  } catch { /* offline: accept, it will be checked on first build */ }
+  return { key };
+}
+function startSession(u) { const s = loadSettings(); s.session = u.email; s.key = u.key; saveSettings(s); return { user: pub(u) }; }
+ipcMain.handle('auth:session', () => { const s = loadSettings(); const u = readUsers()[s.session]; return u && u.key && s.key ? pub(u) : null; });
+ipcMain.handle('auth:register', async (_e, { name, email, password, apiKey }) => {
   email = String(email || '').trim().toLowerCase(); name = String(name || '').trim();
   if (!name) return { error: 'Please enter your name.' };
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: 'Please enter a valid email.' };
   if (String(password || '').length < 8) return { error: 'Password must be at least 8 characters.' };
-  const users = readUsers(); if (users[email]) return { error: 'An account with this email already exists — sign in instead.' };
-  const salt = crypto.randomBytes(16).toString('hex');
-  users[email] = { name, email, salt, hash: hashPw(password, salt), created: Date.now() }; writeUsers(users);
-  const s = loadSettings(); s.session = email; saveSettings(s); return { user: pub(users[email]) };
+  if (readUsers()[email]) return { error: 'An account with this email already exists — sign in instead.' };
+  const k = await checkKey(apiKey); if (k.error) return { error: k.error, field: 'key' };
+  const users = readUsers(); const salt = crypto.randomBytes(16).toString('hex');
+  users[email] = { name, email, salt, hash: hashPw(password, salt), created: Date.now(), key: encKey(k.key) }; writeUsers(users);
+  return startSession(users[email]);
 });
-ipcMain.handle('auth:login', (_e, { email, password }) => {
-  email = String(email || '').trim().toLowerCase(); const u = readUsers()[email];
+ipcMain.handle('auth:login', async (_e, { email, password, apiKey }) => {
+  email = String(email || '').trim().toLowerCase(); const users = readUsers(); const u = users[email];
   if (!u) return { error: 'No account with that email. Create one first.' };
   const a = Buffer.from(hashPw(String(password || ''), u.salt), 'hex'), b = Buffer.from(u.hash, 'hex');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { error: 'Wrong password. Try again.' };
-  const s = loadSettings(); s.session = email; saveSettings(s); return { user: pub(u) };
+  if (apiKey || !u.key) {
+    if (!apiKey) return { error: 'Add your Anthropic API key to finish signing in — you only do this once.', needKey: true };
+    const k = await checkKey(apiKey); if (k.error) return { error: k.error, needKey: true };
+    u.key = encKey(k.key); writeUsers(users);
+  }
+  return startSession(u);
 });
-ipcMain.handle('auth:logout', () => { const s = loadSettings(); delete s.session; saveSettings(s); return true; });
+ipcMain.handle('auth:logout', () => { const s = loadSettings(); delete s.session; delete s.key; saveSettings(s); return true; });
 
 // ---------- Skills (bundled, installed into ~/.claude/skills so the engine loads them) ----------
 const SKILL_SRC = path.join(__dirname, 'skills');
@@ -178,8 +196,10 @@ ipcMain.handle('settings:get', () => { const s = loadSettings(); return { model:
 ipcMain.handle('settings:model', (_e, model) => { const s = loadSettings(); s.model = model; saveSettings(s); return true; });
 ipcMain.handle('settings:key', (_e, key) => {
   const s = loadSettings();
-  if (!key) delete s.key; else s.key = safeStorage.encryptString(key.trim()).toString('base64');
-  saveSettings(s); return true;
+  if (!key) delete s.key; else s.key = encKey(key.trim());
+  saveSettings(s);
+  const users = readUsers(); if (s.session && users[s.session]) { users[s.session].key = s.key; writeUsers(users); }
+  return true;
 });
 ipcMain.handle('account:status', async () => {
   if (getApiKey()) return { ok: true, how: 'API key' };
