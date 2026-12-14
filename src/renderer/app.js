@@ -533,6 +533,16 @@ $('#me-out').onclick = async () => { await N.signOut(); location.reload(); };
 N.on('noop', () => {});
 
 N.on('login:status', (t) => { $('#acct-status').textContent = t; });
+N.on('login:log', (t) => { S.loginLog = t; });
+N.on('login:stuck', (t) => {
+  const c = document.createElement('div'); c.className = 'msg nova login-card';
+  c.innerHTML = '<b>The sign-in page didn\'t open</b><small>Here is what the engine said. Send this screen to Claude so it can fix it — or paste an API key in Settings → Engine.</small><pre style="white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11px;background:#000;border:1px solid #333;border-radius:8px;padding:8px"></pre><div class="row2"><button class="pill ghost">Copy text</button><button class="pill">Try again</button></div>';
+  c.querySelector('pre').textContent = (t || S.loginLog || '(nothing printed — is the engine installed?)').trim();
+  const [cp, again] = c.querySelectorAll('button');
+  cp.onclick = () => { navigator.clipboard.writeText(c.querySelector('pre').textContent); cp.textContent = 'Copied ✓'; };
+  again.onclick = () => { c.remove(); $('#acct-login').click(); };
+  $('#chat').appendChild(c); $('#chat').scrollTop = 1e9;
+});
 N.on('login:need-code', () => {
   const c = document.createElement('div'); c.className = 'msg nova login-card';
   c.innerHTML = '<b>Almost there</b><small>Copy the code shown on the sign-in page and paste it here.</small><div class="row2"><input placeholder="Paste code" style="flex:1;background:#000;color:#fff;border:1px solid #444;border-radius:8px;padding:8px"><button class="pill">Connect</button></div>';

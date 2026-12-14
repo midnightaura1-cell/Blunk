@@ -212,17 +212,26 @@ function openLoginWindow(url) {
 // Runs the engine's sign-in hidden in the background (macOS `script` gives it a terminal),
 // answers its menus automatically, and shows the sign-in page inside Nova. No Terminal window.
 let loginProc;
-const stripAnsi = (t) => t.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').replace(/\x1b[()][A-Z0-9]/g, '');
+const stripAnsi = (t) => t.replace(/\x1b\[\d*[CG]/g, ' ').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').replace(/\x1b[()][A-Z0-9]/g, '');
 ipcMain.handle('account:login', () => {
   if (loginProc) { try { loginProc.kill(); } catch {} }
   const hook = path.join(os.tmpdir(), 'nova-open-url.sh');
   fs.writeFileSync(hook, `#!/bin/sh\nprintf '%s' "$1" > "${LOGIN_URL_FILE}"\n`, { mode: 0o755 });
   try { fs.unlinkSync(LOGIN_URL_FILE); } catch {}
   fs.mkdirSync(PROJECTS, { recursive: true });
-  const cmd = process.platform === 'darwin' ? 'exec script -q /dev/null claude /login' : 'exec script -qfc "claude /login" /dev/null';
+  // mark Nova's projects folder as trusted so the engine skips its trust question
+  try {
+    const cfgPath = path.join(os.homedir(), '.claude.json');
+    const cfg = fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, 'utf8')) : {};
+    cfg.projects = cfg.projects || {}; cfg.projects[PROJECTS] = { ...(cfg.projects[PROJECTS] || {}), hasTrustDialogAccepted: true };
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+  } catch {}
+  // give the hidden terminal a real size (very wide so the sign-in link is not wrapped)
+  const inner = 'stty cols 1000 rows 50 2>/dev/null; exec claude /login';
+  const cmd = process.platform === 'darwin' ? `exec script -q /dev/null /bin/zsh -lc '${inner}'` : `exec script -qfc "${inner}" /dev/null`;
   const p = loginProc = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd: PROJECTS, stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, BROWSER: hook, TERM: 'xterm-256color', COLUMNS: '200', LINES: '50' } });
-  let buf = '', urlSeen = false, codeAsked = false, done = false, idle, presses = 0;
+  let trusted = false, buf = '', urlSeen = false, codeAsked = false, done = false, idle, presses = 0;
   const status = (t) => send('login:status', t);
   const finish = (ok, msg) => {
     if (done) return; done = true; clearInterval(loginPoll); clearTimeout(idle);
@@ -234,11 +243,12 @@ ipcMain.handle('account:login', () => {
   const gotUrl = (url) => { if (urlSeen) return; urlSeen = true; status('Opening the sign-in page…'); openLoginWindow(url); };
   watchLoginUrl(gotUrl);
   status('Starting the engine…');
+  setTimeout(() => { if (!urlSeen && !done) send('login:stuck', stripAnsi(buf).slice(-1200)); }, 25000);
   const onData = (d) => {
     buf = (buf + stripAnsi(d.toString())).slice(-8000);
-    const flat = buf.replace(/\s+/g, '');
-    const m = /(https:\/\/(?:claude\.ai|console\.anthropic\.com)\/oauth\/authorize\S+)/.exec(flat);
-    if (m) gotUrl(m[1]);
+    send('login:log', buf.slice(-1500));
+    // "Do you trust this folder?" defaults to "No, exit" — choose Yes instead
+    if (!trusted && /trust this folder/i.test(buf)) { trusted = true; clearTimeout(idle); p.stdin.write('\x1b[B'); setTimeout(() => p.stdin.write('\r'), 400); buf = ''; return; }
     if (/login\s*successful|logged\s*in\s*as|successfully\s*(logged|signed)/i.test(buf)) return finish(true);
     if (/command not found|not found: claude/i.test(buf)) return finish(false, 'The engine is not installed yet.');
     if (urlSeen && !codeAsked && /paste\s*code/i.test(buf)) { codeAsked = true; send('login:need-code'); }
