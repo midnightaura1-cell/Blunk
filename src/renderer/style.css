@@ -336,3 +336,42 @@ webview{position:absolute;inset:0;width:100%;height:100%;display:flex}
 
 .key-f a{float:right;cursor:pointer;color:#fff;text-decoration:underline;font-size:11px}
 .key-note{display:block;color:#777;font-size:11px;margin:-4px 0 10px;line-height:1.4}
+
+/* ---------- Claude-style writing ---------- */
+:root{--serif:ui-serif,"New York","Iowan Old Style","Charter",Georgia,serif}
+.msg.nova{align-self:stretch;max-width:100%;background:none;border:0;padding:2px 4px 2px 30px;position:relative;font-family:var(--serif);font-size:15.5px;line-height:1.65;color:#ececec;letter-spacing:.003em}
+.msg.nova::before{content:"✦";position:absolute;left:4px;top:3px;font-size:15px;color:#fff;letter-spacing:0;margin:0;font-family:-apple-system,sans-serif;text-shadow:0 0 12px rgba(255,255,255,.45)}
+.msg.nova.planning::before{content:"✦"}
+.msg.nova.md{white-space:normal}
+.msg.nova p{margin:0 0 .7em}.msg.nova p:last-child{margin-bottom:0}
+.msg.nova ul,.msg.nova ol{margin:.2em 0 .8em;padding-left:1.3em}.msg.nova li{margin:.25em 0}
+.msg.nova h4{font-size:16.5px;font-weight:600;margin:.6em 0 .3em}
+.msg.nova strong{color:#fff;font-weight:600}
+.msg.nova code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.82em;background:#1a1a1a;border:1px solid #2a2a2a;border-radius:5px;padding:1px 5px}
+.msg.nova pre{background:#0d0d0d;border:1px solid #262626;border-radius:10px;padding:12px 14px;overflow:auto;margin:.4em 0 .9em;white-space:pre}
+.msg.nova pre code{background:none;border:0;padding:0;font-size:12.5px;line-height:1.55}
+.msg.user{background:#1c1c1c;color:#f2f2f2;border:1px solid #2a2a2a;border-radius:16px;padding:10px 14px;font-size:14px;line-height:1.55}
+.msg.user .att span{background:#333;color:#fff}
+.hello h2,.vin h1{font-family:var(--serif);font-weight:400;letter-spacing:-.01em}
+.vin h1{font-size:36px}
+.vin h2{font-family:var(--serif);font-weight:400;font-size:28px}
+.lead{font-family:var(--serif);font-size:16px}
+#chat{gap:16px;padding:20px 18px}
+/* ---------- Apps ---------- */
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px;margin:6px 0 10px}
+.app{display:flex;gap:14px;align-items:flex-start;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);transition:.2s}
+.app:hover{border-color:#444}
+.app.on{border-color:#3a3a3a;background:linear-gradient(180deg,#111,#0a0a0a)}
+.alogo{width:44px;height:44px;flex:none;border-radius:11px;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+.alogo svg{width:100%;height:100%;display:block}
+.atx{flex:1;min-width:0}.atx b{display:block;font-size:14px;font-weight:600}.atx small{display:block;color:var(--mut);font-size:12px;line-height:1.45;margin:3px 0 8px}
+.ast{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--mut)}
+.ast i{width:7px;height:7px;border-radius:50%;background:#444}
+.app.on .ast{color:#fff}.app.on .ast i{background:#4ade80;box-shadow:0 0 8px #4ade80}
+.app.auth .ast i,.app.err .ast i{background:#f5a524}
+.app.wait .ast i{background:#fff;animation:blink 1s infinite}
+.aact .pill{padding:6px 14px;font-size:12px;white-space:nowrap}
+.aact .dis{opacity:0;transition:.15s}.app:hover .aact .dis{opacity:1}
+details.adv{margin-top:26px;border-top:1px solid var(--line);padding-top:14px;color:var(--mut)}
+details.adv summary{cursor:pointer;font-size:12px}
+details.adv[open] summary{margin-bottom:12px;color:#fff}

@@ -64,10 +64,13 @@
   <div class="card col"><input id="sk-name" placeholder="Skill name (e.g. my-brand-style)"><input id="sk-desc" placeholder="When should Nova use it? (e.g. Use for every page I build for my bakery)"><textarea id="sk-body" rows="5" placeholder="Instructions: colors, fonts, rules, examples…"></textarea><div class="row2"><span class="note" id="sk-msg"></span><button class="pill" id="sk-add">Add skill</button></div></div>
 </div></section>
 <section class="view" id="v-integ"><div class="vin wide">
-  <div class="vtop"><h2>Integrations</h2></div>
-  <p class="lead s">Connect design tools, plugins and MCP servers to give Nova new powers.</p>
-  <div class="itabs"><button data-i="plug" class="on">Plugins &amp; Figma</button><button data-i="mcp">MCP Servers</button></div>
-  <div id="i-plug"></div><div id="i-mcp" class="hidden"></div>
+  <div class="vtop"><h2>Connect</h2></div>
+  <p class="lead s">Connect your apps so Nova can read your designs, docs and data while it builds. You approve each one in your browser — no setup.</p>
+  <div class="apps" id="apps"></div>
+  <div class="sub">NOVA ADD-ONS</div>
+  <p class="lead s" style="margin-top:-4px">Extra instructions Nova follows in every build.</p>
+  <div id="i-plug"></div>
+  <details class="adv"><summary>Advanced · custom connection (MCP)</summary><div id="i-mcp"></div></details>
 </div></section>
 <div class="view" id="v-work">
 <div id="app">

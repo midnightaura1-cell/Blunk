@@ -208,6 +208,23 @@ function showTyping() { hideTyping(); typingEl = document.createElement('div'); 
 function hideTyping() { typingEl?.remove(); typingEl = null; }
 // type text out like a human
 const queue = []; let typingNow = false;
+// Light Markdown, rendered the way Claude's replies read: paragraphs, **bold**, *italics*, `code`, lists, headings, code blocks
+function md(src) {
+  const e = (t) => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const inline = (t) => e(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  const out = []; const parts = String(src).split(/```[\w-]*\n?/);
+  parts.forEach((part, i) => {
+    if (i % 2) { out.push(`<pre><code>${e(part.replace(/\n$/, ''))}</code></pre>`); return; }
+    part.split(/\n{2,}/).forEach(block => {
+      const lines = block.split('\n').filter(l => l.trim()); if (!lines.length) return;
+      if (lines.every(l => /^\s*[-•*]\s+/.test(l))) out.push('<ul>' + lines.map(l => `<li>${inline(l.replace(/^\s*[-•*]\s+/, ''))}</li>`).join('') + '</ul>');
+      else if (lines.every(l => /^\s*\d+[.)]\s+/.test(l))) out.push('<ol>' + lines.map(l => `<li>${inline(l.replace(/^\s*\d+[.)]\s+/, ''))}</li>`).join('') + '</ol>');
+      else if (/^#{1,4}\s/.test(lines[0])) { out.push(`<h4>${inline(lines[0].replace(/^#+\s*/, ''))}</h4>`); if (lines.length > 1) out.push(`<p>${lines.slice(1).map(inline).join('<br>')}</p>`); }
+      else out.push(`<p>${lines.map(inline).join('<br>')}</p>`);
+    });
+  });
+  return out.join('');
+}
 function say(text) { queue.push(text); if (!typingNow) pump(); }
 async function pump() {
   typingNow = true;
@@ -215,7 +232,7 @@ async function pump() {
     const text = queue.shift(); const el = add('msg nova caret' + (S.busy && S.runMode === 'chat' ? ' planning' : ''), '');
     const words = text.split(/(\s+)/);
     for (const w of words) { el.textContent += w; chat.scrollTop = chat.scrollHeight; await new Promise(r => setTimeout(r, Math.min(70, 12 + w.length * 6) * (/[.!?]$/.test(w) ? 4 : 1))); }
-    el.classList.remove('caret');
+    el.classList.remove('caret'); el.classList.add('md'); el.innerHTML = md(text);
   }
   typingNow = false;
 }
@@ -337,7 +354,8 @@ async function figmaConnect(mode) {
   if (!r.ok) { $('#fg-status').textContent = 'Could not connect: ' + (r.out || '').trim().split('\n').pop(); return; }
   say(mode === 'desktop'
     ? 'Figma desktop linked. Open the Figma desktop app → Preferences → turn on "Dev Mode MCP Server". Then paste a Figma link and I\'ll build it.'
-    : 'Almost there! A Terminal window opened — type /mcp, press Enter, choose figma, then Authenticate and allow access in your browser. Then paste a Figma link here and I\'ll build it live.');
+    : 'Connecting Figma…');
+  if (mode !== 'desktop') N.mcpAuth('figma');
   setTimeout(figmaRefresh, 1500);
 }
 $('#fg-remote').onclick = () => figmaConnect('remote');
@@ -421,7 +439,7 @@ async function renderMcp() {
     d.innerHTML = `<div class="tx"><b></b><small></small></div><span class="st ${ok ? 'ok' : ''}"></span>${/auth/i.test(s.status) ? '<button class="a">Sign in</button>' : ''}<button class="r">Remove</button>`;
     d.querySelector('b').textContent = s.name; d.querySelector('small').textContent = s.target; d.querySelector('.st').textContent = ok ? '● connected' : s.status.replace(/^[!✗✓]\s*/, '');
     d.querySelector('.r').onclick = async () => { await N.mcpRemove(s.name); renderMcp(); };
-    d.querySelector('.a')?.addEventListener('click', () => N.mcpAuth());
+    d.querySelector('.a')?.addEventListener('click', () => N.mcpAuth(s.name));
     list.appendChild(d);
   });
   const names = new Set(servers.map(s => s.name)); const pre = $('#mcp-presets'); pre.innerHTML = '';
@@ -432,7 +450,7 @@ async function renderMcp() {
     d.querySelector('button').onclick = async (e) => {
       e.target.textContent = 'adding…'; const r = await N.mcpAdd(p);
       if (!r.ok) { e.target.textContent = 'failed'; $('#mcp-msg').textContent = r.out.trim().split('\n').pop(); return; }
-      if (p.auth) { say(`${p.title} added. It needs a one-time sign-in: a Terminal opens — type /mcp, pick ${p.name}, choose Authenticate.`); N.mcpAuth(); }
+      if (p.auth) N.mcpAuth(p.name);
       else say(`${p.title} is connected. I can use it in every build now.`);
       renderMcp();
     };
@@ -447,7 +465,7 @@ $('#mcp-add').onclick = async () => {
   $('#mcp-msg').textContent = r.ok ? 'Added ✓' : 'Failed: ' + r.out.trim().split('\n').pop();
   if (r.ok) { $('#mcp-name').value = $('#mcp-target').value = $('#mcp-env').value = ''; renderMcp(); }
 };
-$('#mcp-auth').onclick = () => N.mcpAuth();
+
 
 // friendly sign-in card when the engine says "Not logged in"
 N.on('agent:done', ({ login }) => {

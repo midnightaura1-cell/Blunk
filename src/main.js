@@ -185,10 +185,6 @@ ipcMain.handle('figma:connect', async (_e, mode) => {
   await sh('claude mcp remove figma --scope user');
   const url = mode === 'desktop' ? 'http://127.0.0.1:3845/mcp' : 'https://mcp.figma.com/mcp';
   const r = await sh(`claude mcp add --scope user --transport http figma ${url}`);
-  if (r.ok && mode !== 'desktop' && process.platform === 'darwin') {
-    // sign-in to Figma happens once inside Claude Code's /mcp screen
-    spawn('osascript', ['-e', 'tell application "Terminal" to activate', '-e', 'tell application "Terminal" to do script "clear; echo \"✦ Nova: type /mcp, press Enter, choose figma, then Authenticate. Close this window when done.\"; claude"']);
-  }
   return r;
 });
 ipcMain.handle('figma:disconnect', () => sh('claude mcp remove figma --scope user'));
@@ -307,7 +303,77 @@ ipcMain.handle('mcp:add', async (_e, { name, type, target, env }) => {
   return sh(cmd + ' < /dev/null');
 });
 ipcMain.handle('mcp:remove', (_e, name) => sh(`claude mcp remove ${String(name).replace(/[^\w.-]/g, '')} --scope user`));
-ipcMain.handle('mcp:auth', () => ipcMain.emit('noop') || (process.platform === 'darwin' && spawn('osascript', ['-e', 'tell application "Terminal" to activate', '-e', 'tell application "Terminal" to do script "clear; echo \"✦ Nova: type /mcp, pick the server, choose Authenticate. Close when done.\"; claude"'])));
+// Connect an app's account (Figma, Notion, …) with no Terminal: drive the engine's /mcp screen hidden,
+// send the app's approval page to the user's browser, then report back.
+let appAuth;
+function prepEngineConfig() {
+  try {
+    const cfgPath = path.join(os.homedir(), '.claude.json');
+    const cfg = fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, 'utf8')) : {};
+    cfg.hasCompletedOnboarding = true;
+    cfg.projects = cfg.projects || {}; cfg.projects[PROJECTS] = { ...(cfg.projects[PROJECTS] || {}), hasTrustDialogAccepted: true };
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+  } catch {}
+}
+ipcMain.handle('mcp:auth', async (_e, name) => {
+  name = String(name || '').replace(/[^\w.-]/g, '');
+  if (appAuth) { try { appAuth.kill(); } catch {} }
+  const servers = (await mcpList()).map(x => x.name);
+  if (!servers.includes(name)) return { ok: false, msg: 'Add it first.' };
+  fs.mkdirSync(PROJECTS, { recursive: true }); prepEngineConfig();
+  const urlFile = path.join(os.tmpdir(), 'nova-app-url.txt'); try { fs.unlinkSync(urlFile); } catch {}
+  const hook = path.join(os.tmpdir(), 'nova-app-url.sh');
+  fs.writeFileSync(hook, `#!/bin/sh\nprintf '%s' "$1" > "${urlFile}"\n`, { mode: 0o755 });
+  const inner = 'stty cols 200 rows 60 2>/dev/null; exec claude';
+  const cmd = process.platform === 'darwin' ? `exec script -q /dev/null /bin/zsh -lc '${inner}'` : `exec script -qfc "${inner}" /dev/null`;
+  const key = getApiKey();
+  const p = appAuth = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd: PROJECTS, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, BROWSER: hook, TERM: 'xterm-256color', ...(key ? { ANTHROPIC_API_KEY: key } : {}) } });
+  const st = { key: false, trust: false, mcp: false, pick: false, auth: false, url: false };
+  let buf = '', done = false, idle;
+  const k = (t, d = 0) => setTimeout(() => { try { p.stdin.write(t); } catch {} }, d);
+  const end = (ok, msg) => {
+    if (done) return; done = true; clearInterval(poll); clearTimeout(idle);
+    k('\x1b'); k('\x03', 300); k('\x03', 600); setTimeout(() => { try { p.kill(); } catch {} }, 1200);
+    if (ok && win && !win.isDestroyed()) { win.show(); app.focus({ steal: true }); }
+    send('app:auth', { name, ok, msg });
+  };
+  const poll = setInterval(() => {
+    let u; try { u = fs.readFileSync(urlFile, 'utf8').trim(); } catch { return; }
+    if (!/^https:\/\//.test(u) || st.url) return;
+    st.url = true; try { fs.unlinkSync(urlFile); } catch {}
+    send('app:auth', { name, waiting: true }); shell.openExternal(u);
+  }, 400);
+  const step = () => {
+    const t = buf;
+    if (!st.key && /use this API key/i.test(t)) { st.key = true; buf = ''; k('\x1b[A', 100); k('\r', 500); return; }
+    if (!st.trust && /trust this folder/i.test(t)) { st.trust = true; buf = ''; k('\x1b[B', 100); k('\r', 500); return; }
+    if (!st.mcp && /for shortcuts|❯\s*$/m.test(t)) { st.mcp = true; buf = ''; k('/mcp', 200); k('\r', 900); return; }
+    if (st.mcp && !st.pick && /to navigate/i.test(t)) {
+      const order = servers.map(n => [n, t.search(new RegExp('[⚠✔✓✗◯·]\\s*' + n.replace(/[.-]/g, '\\$&') + '\\b'))]).filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+      const i = order.indexOf(name); if (i < 0) return;
+      st.pick = true; buf = '';
+      for (let j = 0; j < i; j++) k('\x1b[B', 100 + j * 150);
+      k('\r', 300 + i * 150); return;
+    }
+    if (st.pick && !st.auth && /authenticate/i.test(t)) {
+      st.auth = true; buf = '';
+      const opts = /❯\s*(Re-?authenticate|Authenticate)/i.test(t);
+      if (!opts && /clear authentication/i.test(t)) return end(true, 'already');
+      k('\r', 200); return;
+    }
+    if (st.auth && /(authentication successful|successfully authenticated|connected to|✔\s*connected)/i.test(t)) return end(true);
+  };
+  const onData = (d) => {
+    buf = (buf + stripAnsi(d.toString())).slice(-6000);
+    clearTimeout(idle); idle = setTimeout(step, 700);
+  };
+  p.stdout.on('data', onData); p.stderr.on('data', onData);
+  p.on('exit', () => { appAuth = null; if (!done) { done = true; clearInterval(poll); send('app:auth', { name, ok: null }); } });
+  setTimeout(() => end(false, 'Timed out waiting for approval.'), 5 * 60e3);
+  return { ok: true };
+});
+ipcMain.handle('mcp:auth-cancel', () => { if (appAuth) appAuth.kill(); return true; });
 ipcMain.handle('engineCheck', () => new Promise(res => {
   const p = spawn(process.env.SHELL || '/bin/zsh', ['-lc', 'command -v claude']);
   p.on('close', c => res(c === 0)); p.on('error', () => res(false));

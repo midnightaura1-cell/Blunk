@@ -1,7 +1,7 @@
 /* App shell: rail navigation, Home, Projects, Skills, Integrations */
 (() => {
   const VIEWS = ['home', 'work', 'projects', 'skills', 'integ'];
-  const NAMES = { home: 'Home', work: 'Build', projects: 'Projects', skills: 'Skills', integ: 'Integrations' };
+  const NAMES = { home: 'Home', work: 'Build', projects: 'Projects', skills: 'Skills', integ: 'Connect' };
   let cur = null;
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const ago = (t) => { const m = (Date.now() - t) / 60000; return m < 1 ? 'just now' : m < 60 ? `${m | 0} min ago` : m < 1440 ? `${(m / 60) | 0} h ago` : `${(m / 1440) | 0} d ago`; };
@@ -11,10 +11,66 @@
   [...pbox.children].forEach(c => $('#i-plug').appendChild(c));
   [...$('#t-mcp').children].forEach(c => $('#i-mcp').appendChild(c));
   $('#t-mcp').remove(); $('#plugins').remove();
-  document.querySelectorAll('.itabs button').forEach(b => b.onclick = () => {
-    document.querySelectorAll('.itabs button').forEach(x => x.classList.toggle('on', x === b));
-    $('#i-plug').classList.toggle('hidden', b.dataset.i !== 'plug'); $('#i-mcp').classList.toggle('hidden', b.dataset.i !== 'mcp');
-    if (b.dataset.i === 'mcp') renderMcp();
+  $('#figma-card').classList.add('hidden');           // Figma now lives in the Apps grid
+  ['#mcp-list', '#mcp-presets', '#mcp-auth'].forEach(s => $(s)?.classList.add('hidden'));
+  document.querySelectorAll('#i-mcp .sub').forEach(e => e.remove());
+
+  // ---------- Apps (real connections) ----------
+  const L = (bg, inner, fg = '#fff') => `<svg viewBox="0 0 40 40"><rect width="40" height="40" rx="10" fill="${bg}"/>${inner.replace(/FG/g, fg)}</svg>`;
+  const APPS = [
+    { name: 'figma', title: 'Figma', desc: 'Build straight from your Figma designs and frames.', type: 'http', target: 'https://mcp.figma.com/mcp', auth: true,
+      logo: L('#1e1e1e', '<circle cx="23" cy="20" r="4" fill="#1abcfe"/><path d="M13 28a4 4 0 0 1 4-4h4v4a4 4 0 0 1-8 0z" fill="#0acf83"/><path d="M17 16h4v8h-4a4 4 0 0 1 0-8z" fill="#a259ff"/><path d="M17 8h4v8h-4a4 4 0 0 1 0-8z" fill="#f24e1e"/><path d="M21 8h4a4 4 0 0 1 0 8h-4z" fill="#ff7262"/>') },
+    { name: 'notion', title: 'Notion', desc: 'Use your Notion pages as specs, copy and content.', type: 'http', target: 'https://mcp.notion.com/mcp', auth: true,
+      logo: L('#fff', '<path d="M13 11h9l6 1v17l-6 1h-9z" fill="none" stroke="#000" stroke-width="2"/><path d="M16 15v11M16 15l7 11M23 15v11" stroke="#000" stroke-width="2" fill="none"/>') },
+    { name: 'linear', title: 'Linear', desc: 'Turn your Linear issues into finished features.', type: 'http', target: 'https://mcp.linear.app/mcp', auth: true,
+      logo: L('#5e6ad2', '<circle cx="20" cy="20" r="10" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M12 22l6 6M11 18l11 11M13 14l13 13" stroke="#fff" stroke-width="2"/>') },
+    { name: 'supabase', title: 'Supabase', desc: 'Real databases, sign-in and storage for your apps.', type: 'http', target: 'https://mcp.supabase.com/mcp', auth: true,
+      logo: L('#1c1c1c', '<path d="M22 8L11 23h9l-2 9 11-15h-9z" fill="#3ecf8e"/>') },
+    { name: 'stripe', title: 'Stripe', desc: 'Add real payments and checkout to what you build.', type: 'http', target: 'https://mcp.stripe.com', auth: true,
+      logo: L('#635bff', '<path d="M24 15.5c-1-.6-2.4-1-3.8-1-1.4 0-2.2.5-2.2 1.3 0 2.4 7 1.3 7 6 0 2.8-2.3 4.4-5.6 4.4-1.6 0-3.3-.4-4.6-1.1l.6-3c1.3.7 2.8 1.2 4.1 1.2 1.3 0 2-.5 2-1.3 0-2.5-7-1.4-7-6 0-2.6 2.2-4.3 5.4-4.3 1.5 0 2.9.3 4.1.9z" fill="#fff"/>') },
+    { name: 'vercel', title: 'Vercel', desc: 'Put your projects online with one sentence.', type: 'http', target: 'https://mcp.vercel.com', auth: true,
+      logo: L('#000', '<path d="M20 11l10 17H10z" fill="#fff"/>') },
+    { name: 'playwright', title: 'Browser', desc: 'Nova opens, clicks and tests your pages in a real browser.', type: 'stdio', target: 'npx -y @playwright/mcp@latest',
+      logo: L('#2d4552', '<circle cx="20" cy="20" r="9" fill="none" stroke="#fff" stroke-width="2"/><path d="M11 20h18M20 11c-4 5-4 13 0 18M20 11c4 5 4 13 0 18" stroke="#fff" stroke-width="1.6" fill="none"/>') },
+    { name: 'context7', title: 'Live Docs', desc: 'Up-to-date docs for any library, so code is never outdated.', type: 'stdio', target: 'npx -y @upstash/context7-mcp',
+      logo: L('#0b0b0b', '<path d="M12 12h7a3 3 0 0 1 3 3v14a3 3 0 0 0-3-3h-7zM28 12h-6v17a3 3 0 0 1 3-3h3z" fill="none" stroke="#fff" stroke-width="2"/>') },
+    { name: 'memory', title: 'Memory', desc: 'Nova remembers your preferences across every build.', type: 'stdio', target: 'npx -y @modelcontextprotocol/server-memory',
+      logo: L('#f5f5f5', '<circle cx="20" cy="20" r="3" fill="#000"/><circle cx="20" cy="20" r="8" fill="none" stroke="#000" stroke-width="1.6" stroke-dasharray="3 3"/>') }
+  ];
+  let pending = null;
+  async function renderApps() {
+    const G = $('#apps'); if (!G.children.length) G.innerHTML = '<div class="empty">Checking your connections…</div>';
+    const servers = await N.mcpList().catch(() => []); const by = Object.fromEntries(servers.map(s => [s.name, s]));
+    G.innerHTML = '';
+    APPS.forEach(a => {
+      const s = by[a.name];
+      const state = pending === a.name ? 'wait' : !s ? 'off' : /auth|sign-in/i.test(s.status) ? 'auth' : /fail|✗/i.test(s.status) ? 'err' : 'on';
+      const label = { off: 'Not connected', auth: 'Needs approval', err: 'Couldn\'t reach', on: 'Connected', wait: 'Waiting for you in the browser…' }[state];
+      const btn = { off: 'Connect', auth: 'Approve', err: 'Retry', on: '', wait: 'Cancel' }[state];
+      const d = document.createElement('div'); d.className = 'app ' + state;
+      d.innerHTML = `<div class="alogo">${a.logo}</div><div class="atx"><b>${a.title}</b><small>${a.desc}</small><span class="ast"><i></i>${label}</span></div>
+        <div class="aact">${btn ? `<button class="pill ${state === 'wait' ? 'ghost' : ''}">${btn}</button>` : '<button class="pill ghost dis">Disconnect</button>'}</div>`;
+      const b = d.querySelector('button');
+      b.onclick = async () => {
+        if (state === 'on') { b.textContent = '…'; await N.mcpRemove(a.name); return renderApps(); }
+        if (state === 'wait') { await N.mcpAuthCancel(); pending = null; return renderApps(); }
+        b.textContent = 'Connecting…'; b.disabled = true;
+        if (state === 'off' || state === 'err') { if (state === 'err') await N.mcpRemove(a.name); const r = await N.mcpAdd(a); if (!r.ok) { b.textContent = 'Failed'; return; } }
+        if (a.auth) { pending = a.name; await N.mcpAuth(a.name); }
+        else say(`${a.title} is connected. I'll use it whenever it helps.`);
+        renderApps();
+      };
+      G.appendChild(d);
+    });
+  }
+  window.renderApps = renderApps;
+  N.on('app:auth', (e) => {
+    const t = (APPS.find(a => a.name === e.name) || { title: e.name }).title;
+    if (e.waiting) { say(`I opened ${t} in your browser — click Allow / Approve there and I'll bring you right back.`); return; }
+    pending = null;
+    if (e.ok) { say(`${t} is connected ✓ I can use it in every build now.`); figmaRefresh(); }
+    else if (e.msg) say(`${t}: ${e.msg}`);
+    renderApps();
   });
 
   function go(v) {
@@ -29,7 +85,7 @@
     if (v === 'home') renderHome();
     if (v === 'projects') renderProjects();
     if (v === 'skills') renderSkills();
-    if (v === 'integ') { renderPlugins(); figmaRefresh(); }
+    if (v === 'integ') { renderPlugins(); renderApps(); figmaRefresh(); }
     if (v === 'work') setTimeout(() => $('#prompt').focus(), 50);
   }
   window.go = go;
