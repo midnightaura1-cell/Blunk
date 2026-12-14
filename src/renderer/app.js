@@ -391,7 +391,7 @@ async function refreshAccount() {
   setState(st.ok ? 'awake · listening' : 'awake · needs sign-in');
   return st;
 }
-$('#acct-login').onclick = () => { N.login(); say('A Terminal window opened. Choose your Claude account with the arrow keys and press Enter — the sign-in page then opens right here inside Nova. Click Authorize and I\'ll take it from there.'); S.waitLogin = true; };
+$('#acct-login').onclick = () => { N.login(); $('#acct-status').textContent = 'Signing in…'; say('Connecting your Claude account — a sign-in window will open right here. Just click Authorize.'); };
 $('#acct-check').onclick = refreshAccount;
 $('#acct-save').onclick = async () => { const k = $('#acct-key').value.trim(); if (!k) return; await N.setKey(k); $('#acct-key').value = ''; refreshAccount(); };
 $('#acct-clear').onclick = async () => { await N.setKey(''); refreshAccount(); };
@@ -532,4 +532,16 @@ $('#me-out').onclick = async () => { await N.signOut(); location.reload(); };
 })();
 N.on('noop', () => {});
 
-N.on('login:done', () => refreshAccount().then(st => { if (st && st.ok) { S.waitLogin = false; say('You\'re signed in. I\'m fully awake now — what are we building?'); } }));
+N.on('login:status', (t) => { $('#acct-status').textContent = t; });
+N.on('login:need-code', () => {
+  const c = document.createElement('div'); c.className = 'msg nova login-card';
+  c.innerHTML = '<b>Almost there</b><small>Copy the code shown on the sign-in page and paste it here.</small><div class="row2"><input placeholder="Paste code" style="flex:1;background:#000;color:#fff;border:1px solid #444;border-radius:8px;padding:8px"><button class="pill">Connect</button></div>';
+  const inp = c.querySelector('input'); const go = () => { if (inp.value.trim()) { N.loginCode(inp.value); c.remove(); say('Got it — finishing sign-in…'); } };
+  c.querySelector('button').onclick = go; inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  $('#chat').appendChild(c); $('#chat').scrollTop = 1e9; inp.focus();
+});
+N.on('login:done', async (r) => {
+  const st = await refreshAccount();
+  if (st && st.ok) say('You\'re signed in. I\'m fully awake now — what are we building?');
+  else if (r && r.msg) say(r.msg + ' You can try again, or paste an API key in Settings → Engine.');
+});

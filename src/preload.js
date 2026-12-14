@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('nova', {
   setKey: (k) => ipcRenderer.invoke('settings:key', k),
   accountStatus: () => ipcRenderer.invoke('account:status'),
   login: () => ipcRenderer.invoke('account:login'),
+  loginCode: (c) => ipcRenderer.invoke('account:code', c),
+  loginCancel: () => ipcRenderer.invoke('account:cancel'),
   mcpList: () => ipcRenderer.invoke('mcp:list'),
   mcpAdd: (o) => ipcRenderer.invoke('mcp:add', o),
   mcpRemove: (n) => ipcRenderer.invoke('mcp:remove', n),

@@ -189,55 +189,70 @@ ipcMain.handle('account:status', async () => {
 });
 const LOGIN_URL_FILE = path.join(os.tmpdir(), 'nova-login-url.txt');
 let loginPoll;
-function watchLoginUrl() {
+let loginWin;
+function watchLoginUrl(cb) {
   clearInterval(loginPoll); const t0 = Date.now();
   loginPoll = setInterval(() => {
     if (Date.now() - t0 > 10 * 60e3) return clearInterval(loginPoll);
     let url; try { url = fs.readFileSync(LOGIN_URL_FILE, 'utf8').trim(); } catch { return; }
     if (!/^https:\/\//.test(url)) return;
     clearInterval(loginPoll); try { fs.unlinkSync(LOGIN_URL_FILE); } catch {}
-    openLoginWindow(url);
+    cb(url);
   }, 400);
 }
 function openLoginWindow(url) {
-  const w = new BrowserWindow({ width: 520, height: 720, parent: win, title: 'Sign in to Claude — Nova Code', backgroundColor: '#000',
+  const w = loginWin = new BrowserWindow({ width: 520, height: 720, parent: win, title: 'Sign in to Claude — Nova Code', backgroundColor: '#000',
     webPreferences: { contextIsolation: true, sandbox: true, partition: 'persist:nova-login' } });
   w.setMenuBarVisibility(false);
   // when the page returns to the engine's local callback, sign-in is complete
   w.webContents.on('did-navigate', (_e, u) => { if (/^http:\/\/(localhost|127\.0\.0\.1)/.test(u)) setTimeout(() => { if (!w.isDestroyed()) w.close(); }, 1500); });
   w.webContents.setWindowOpenHandler(({ url: u }) => { w.loadURL(u); return { action: 'deny' }; });
-  w.on('closed', () => send('login:done'));
   w.loadURL(url); w.focus();
 }
+// Runs the engine's sign-in hidden in the background (macOS `script` gives it a terminal),
+// answers its menus automatically, and shows the sign-in page inside Nova. No Terminal window.
+let loginProc;
+const stripAnsi = (t) => t.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').replace(/\x1b[()][A-Z0-9]/g, '');
 ipcMain.handle('account:login', () => {
-  // A .command file opens in Terminal without needing macOS "control Terminal" permission.
-  const f = path.join(os.tmpdir(), 'nova-signin.command');
-  // BROWSER hook: the sign-in link is handed to Nova and opened inside the app instead of Safari/Chrome.
+  if (loginProc) { try { loginProc.kill(); } catch {} }
   const hook = path.join(os.tmpdir(), 'nova-open-url.sh');
   fs.writeFileSync(hook, `#!/bin/sh\nprintf '%s' "$1" > "${LOGIN_URL_FILE}"\n`, { mode: 0o755 });
   try { fs.unlinkSync(LOGIN_URL_FILE); } catch {}
-  watchLoginUrl();
-  fs.writeFileSync(f, `#!/bin/zsh -l
-export BROWSER="${hook}"
-export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
-clear
-echo "✦ Nova Code — connect your Claude account"
-echo ""
-if ! command -v claude >/dev/null 2>&1; then
-  echo "The Claude engine is not installed. Installing it now…"
-  npm install -g @anthropic-ai/claude-code || { echo "Install failed. Install Node.js from nodejs.org, then try again."; read; exit 1; }
-fi
-echo "1) Pick 'Claude account with subscription' (or Console) with the arrow keys and press Enter."
-echo "2) The sign-in page opens inside Nova Code — click Authorize there."
-echo "   If a code is shown, copy it and paste it back here."
-echo "3) When it says Login successful, type /exit and close this window."
-echo ""
-cd "$HOME/NovaProjects" 2>/dev/null || cd "$HOME"
-claude /login
-`, { mode: 0o755 });
-  if (process.platform === 'darwin') spawn('open', ['-a', 'Terminal', f]);
+  fs.mkdirSync(PROJECTS, { recursive: true });
+  const cmd = process.platform === 'darwin' ? 'exec script -q /dev/null claude /login' : 'exec script -qfc "claude /login" /dev/null';
+  const p = loginProc = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd: PROJECTS, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, BROWSER: hook, TERM: 'xterm-256color', COLUMNS: '200', LINES: '50' } });
+  let buf = '', urlSeen = false, codeAsked = false, done = false, idle, presses = 0;
+  const status = (t) => send('login:status', t);
+  const finish = (ok, msg) => {
+    if (done) return; done = true; clearInterval(loginPoll); clearTimeout(idle);
+    try { p.stdin.write('/exit\r'); } catch {}
+    setTimeout(() => { try { p.kill(); } catch {} }, 800);
+    if (loginWin && !loginWin.isDestroyed()) loginWin.close();
+    send('login:done', { ok, msg });
+  };
+  const gotUrl = (url) => { if (urlSeen) return; urlSeen = true; status('Opening the sign-in page…'); openLoginWindow(url); };
+  watchLoginUrl(gotUrl);
+  status('Starting the engine…');
+  const onData = (d) => {
+    buf = (buf + stripAnsi(d.toString())).slice(-8000);
+    const flat = buf.replace(/\s+/g, '');
+    const m = /(https:\/\/(?:claude\.ai|console\.anthropic\.com)\/oauth\/authorize\S+)/.exec(flat);
+    if (m) gotUrl(m[1]);
+    if (/login\s*successful|logged\s*in\s*as|successfully\s*(logged|signed)/i.test(buf)) return finish(true);
+    if (/command not found|not found: claude/i.test(buf)) return finish(false, 'The engine is not installed yet.');
+    if (urlSeen && !codeAsked && /paste\s*code/i.test(buf)) { codeAsked = true; send('login:need-code'); }
+    clearTimeout(idle);
+    // Before the sign-in link appears, accept each screen's default choice (theme, account type, trust).
+    if (!urlSeen) idle = setTimeout(() => { if (!urlSeen && presses < 8) { presses++; p.stdin.write('\r'); } }, 1500);
+  };
+  p.stdout.on('data', onData); p.stderr.on('data', onData);
+  p.on('exit', () => { loginProc = null; if (!done) { done = true; send('login:done', { ok: null }); } });
+  setTimeout(() => finish(false, 'Sign-in timed out.'), 10 * 60e3);
   return true;
 });
+ipcMain.handle('account:code', (_e, code) => { if (loginProc) loginProc.stdin.write(String(code).trim() + '\r'); return !!loginProc; });
+ipcMain.handle('account:cancel', () => { if (loginProc) loginProc.kill(); if (loginWin && !loginWin.isDestroyed()) loginWin.close(); return true; });
 // ---------- MCP servers (managed through the engine) ----------
 async function mcpList() {
   const r = await sh('claude mcp list < /dev/null');
