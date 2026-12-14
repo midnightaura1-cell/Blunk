@@ -391,7 +391,7 @@ async function refreshAccount() {
   setState(st.ok ? 'awake · listening' : 'awake · needs sign-in');
   return st;
 }
-$('#acct-login').onclick = () => { N.login(); $('#acct-status').textContent = 'Signing in…'; say('Connecting your Claude account — a sign-in window will open right here. Just click Authorize.'); };
+$('#acct-login').onclick = () => { N.login(); $('#acct-status').textContent = 'Signing in…'; say('Connecting your Claude account…'); };
 $('#acct-check').onclick = refreshAccount;
 $('#acct-save').onclick = async () => { const k = $('#acct-key').value.trim(); if (!k) return; await N.setKey(k); $('#acct-key').value = ''; refreshAccount(); };
 $('#acct-clear').onclick = async () => { await N.setKey(''); refreshAccount(); };
@@ -533,6 +533,7 @@ $('#me-out').onclick = async () => { await N.signOut(); location.reload(); };
 N.on('noop', () => {});
 
 N.on('login:status', (t) => { $('#acct-status').textContent = t; });
+N.on('login:approving', () => say('I opened Claude in your browser. Click Authorize there — I\'ll bring you straight back here when it\'s done.'));
 N.on('login:log', (t) => { S.loginLog = t; });
 N.on('login:stuck', (t) => {
   const c = document.createElement('div'); c.className = 'msg nova login-card';

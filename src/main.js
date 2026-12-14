@@ -238,9 +238,15 @@ ipcMain.handle('account:login', () => {
     try { p.stdin.write('/exit\r'); } catch {}
     setTimeout(() => { try { p.kill(); } catch {} }, 800);
     if (loginWin && !loginWin.isDestroyed()) loginWin.close();
+    if (ok && win && !win.isDestroyed()) { win.show(); app.focus({ steal: true }); win.focus(); }
     send('login:done', { ok, msg });
   };
-  const gotUrl = (url) => { if (urlSeen) return; urlSeen = true; status('Opening the sign-in page…'); openLoginWindow(url); };
+  const gotUrl = (url) => {
+    if (urlSeen) return; urlSeen = true;
+    // open in the user's own browser, where they're already signed in to Claude — approve there, then Nova comes back
+    status('Waiting for you to approve in your browser…'); send('login:approving');
+    shell.openExternal(url);
+  };
   watchLoginUrl(gotUrl);
   status('Starting the engine…');
   setTimeout(() => { if (!urlSeen && !done) send('login:stuck', stripAnsi(buf).slice(-1200)); }, 25000);
