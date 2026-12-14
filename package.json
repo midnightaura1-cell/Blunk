@@ -1,0 +1,31 @@
+{
+  "name": "nova-code",
+  "productName": "Nova Code",
+  "version": "3.0.0",
+  "description": "Nova Code \u2014 a black and white AI app builder for macOS.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac --dir"
+  },
+  "build": {
+    "appId": "com.novacode.app",
+    "productName": "Nova Code",
+    "mac": {
+      "category": "public.app-category.developer-tools"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "icon": "build/icon.png"
+  },
+  "dependencies": {
+    "monaco-editor": "^0.52.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}

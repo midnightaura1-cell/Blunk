@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' 'unsafe-eval' file:; style-src 'self' 'unsafe-inline' file:; font-src 'self' file: data:; worker-src 'self' blob: file:; img-src 'self' file: data: http: https:">
+<title>Nova Code</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="titlebar"><span class="brand">✦ &nbsp;N O V A &nbsp; C O D E</span><span id="proj-name"></span></header>
+<div id="app">
+  <!-- FILES -->
+  <aside id="files">
+    <div class="head"><span>FILES</span>
+      <div class="btns"><button id="b-new" title="New Project (⌘N)">＋</button><button id="b-open" title="Open Folder (⌘O)">⌂</button><button id="b-refresh" title="Refresh">↻</button></div>
+    </div>
+    <div id="tree"><div class="empty">
+      <div class="star">✦</div><p>No project yet</p>
+      <button class="pill" id="e-new">New Project</button><button class="pill ghost" id="e-open">Open Folder</button>
+    </div></div>
+  </aside>
+  <div class="split" data-left="files"></div>
+
+  <!-- AGENT -->
+  <section id="agent">
+    <div class="agent-head">
+      <div id="face" class="asleep"><div class="eye l"><i></i></div><div class="eye r"><i></i></div><div class="mouth"></div><span class="zz">z<b>z</b></span></div>
+      <div class="who"><div class="nm">Nova</div><div id="agent-state" class="state">waking up…</div></div>
+      <div id="heart" title="Engine status"></div>
+    </div>
+    <div id="chat">
+      <div class="hello"><h2 id="greet"></h2>
+        <p id="greet-sub"></p>
+        <div class="ideas"><button>a black and white landing page</button><button>a todo app with local storage</button><button>a calculator</button><button>a snake game</button></div>
+      </div>
+    </div>
+    <form id="composer">
+      <div id="chips"></div>
+      <textarea id="prompt" rows="3" placeholder="Tell Nova what to build…"></textarea>
+      <div class="row">
+        <button type="button" id="b-attach" class="tool" title="Upload files from your Mac">＋ Upload</button>
+        <button type="button" id="b-plugins" class="tool" title="Plugins">⧉ Plugins <span id="plug-count"></span></button>
+        <span id="figma-pill" class="hidden" title="Figma connected">◉ Figma</span>
+        <span class="hint">drop or paste files</span>
+        <button type="button" id="b-stop" class="pill ghost hidden">■ Stop</button>
+        <button type="submit" id="b-send" class="send">➤</button></div>
+    </form>
+  </section>
+  <div class="split" data-left="agent"></div>
+
+  <!-- PREVIEW -->
+  <section id="preview">
+    <div class="safari">
+      <div class="toolbar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <button class="sb" title="Sidebar">▯▯</button>
+        <div class="nav"><button id="p-back" title="Back">‹</button><button id="p-fwd" title="Forward">›</button></div>
+        <div class="addr" id="addr">
+          <svg class="lock" viewBox="0 0 10 12" width="9"><rect x="1" y="5" width="8" height="6.5" rx="1.3" fill="currentColor"/><path d="M3 5V3.5a2 2 0 014 0V5" stroke="currentColor" stroke-width="1.3" fill="none"/></svg>
+          <span id="p-url">nova.local</span>
+          <button id="p-reload" title="Reload (⌘R)">↻</button>
+          <div id="progress"></div>
+        </div>
+        <button id="p-safari" class="tb" title="Open in Safari"><svg viewBox="0 0 16 16" width="15"><circle cx="8" cy="8" r="6.5" stroke="currentColor" fill="none"/><path d="M10.8 5.2 9 9 5.2 10.8 7 7z" fill="currentColor"/></svg></button>
+        <button id="p-reveal" class="tb" title="Show in Finder"><svg viewBox="0 0 16 16" width="14"><path d="M8 2v8M5 5l3-3 3 3M3 9v4h10V9" stroke="currentColor" fill="none" stroke-width="1.3"/></svg></button>
+      </div>
+      <div class="tabs"><div class="stab"><span id="p-fav">✦</span><span id="p-title">Start Page</span></div><span class="plus">＋</span></div>
+    </div>
+    <div id="stage">
+      <webview id="view" src="about:blank"></webview>
+      <div id="blank"><div class="star big">✦</div><p>Your build will appear here</p></div>
+      <div id="engine">
+        <div class="scan"></div>
+        <div class="core"><div class="ring"></div><div class="ring r2"></div><div class="spin">✦</div></div>
+        <div class="label">ENGINE WORKING</div>
+        <div id="engine-file">starting…</div>
+      </div>
+      <div id="flash"></div>
+    </div>
+  </section>
+</div>
+
+<div id="plugins" class="hidden"><div class="pbox">
+  <div class="vhead"><span>⧉ PLUGINS — give Nova new powers</span><button id="pl-close">✕</button></div>
+  <div id="figma-card">
+    <div class="fg-logo"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="tx"><b>Figma</b><small id="fg-status">checking…</small></div>
+    <div class="fg-btns"><button class="pill" id="fg-remote">Connect</button><button class="pill ghost" id="fg-desktop" title="Use the Figma desktop app's Dev Mode server">Desktop app</button><button class="pill ghost hidden" id="fg-off">Disconnect</button></div>
+  </div>
+  <div id="pl-list"></div>
+  <div class="pl-add"><input id="pl-name" placeholder="New plugin name"><textarea id="pl-text" rows="2" placeholder="What should Nova always do with this plugin on?"></textarea><button class="pill" id="pl-save">Add plugin</button></div>
+</div></div>
+<div id="viewer" class="hidden"><div class="vbox"><div class="vhead"><span id="v-name"></span><button id="v-close">✕</button></div><div id="v-editor"></div></div></div>
+
+<script src="../../node_modules/monaco-editor/min/vs/loader.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
