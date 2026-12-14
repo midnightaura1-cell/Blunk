@@ -188,7 +188,26 @@ ipcMain.handle('account:status', async () => {
   return { ok: r.ok, how: 'Claude account', out: r.out.slice(-200) };
 });
 ipcMain.handle('account:login', () => {
-  if (process.platform === 'darwin') spawn('osascript', ['-e', 'tell application "Terminal" to activate', '-e', 'tell application "Terminal" to do script "clear; echo \"✦ Nova: sign in below. Type /login if it does not start by itself, then close this window.\"; claude /login"']);
+  // A .command file opens in Terminal without needing macOS "control Terminal" permission.
+  const f = path.join(os.tmpdir(), 'nova-signin.command');
+  fs.writeFileSync(f, `#!/bin/zsh -l
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
+clear
+echo "✦ Nova Code — connect your Claude account"
+echo ""
+if ! command -v claude >/dev/null 2>&1; then
+  echo "The Claude engine is not installed. Installing it now…"
+  npm install -g @anthropic-ai/claude-code || { echo "Install failed. Install Node.js from nodejs.org, then try again."; read; exit 1; }
+fi
+echo "1) Pick 'Claude account with subscription' (or Console) with the arrow keys and press Enter."
+echo "2) Your browser opens — click Authorize."
+echo "   If it does not open, copy the link shown below into Safari."
+echo "3) When it says Login successful, type /exit and close this window."
+echo ""
+cd "$HOME/NovaProjects" 2>/dev/null || cd "$HOME"
+claude /login
+`, { mode: 0o755 });
+  if (process.platform === 'darwin') spawn('open', ['-a', 'Terminal', f]);
   return true;
 });
 // ---------- MCP servers (managed through the engine) ----------

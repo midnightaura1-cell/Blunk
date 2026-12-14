@@ -391,7 +391,7 @@ async function refreshAccount() {
   setState(st.ok ? 'awake · listening' : 'awake · needs sign-in');
   return st;
 }
-$('#acct-login').onclick = () => { N.login(); say('A Terminal window opened. Sign in to your Claude account there (it opens your browser), then come back — I\'ll check automatically.'); S.waitLogin = true; };
+$('#acct-login').onclick = () => { N.login(); say('A Terminal window opened. Choose your Claude account with the arrow keys and press Enter — then your browser opens to Authorize. If it doesn\'t, copy the link Terminal shows into Safari. Come back when it says Login successful.'); S.waitLogin = true; };
 $('#acct-check').onclick = refreshAccount;
 $('#acct-save').onclick = async () => { const k = $('#acct-key').value.trim(); if (!k) return; await N.setKey(k); $('#acct-key').value = ''; refreshAccount(); };
 $('#acct-clear').onclick = async () => { await N.setKey(''); refreshAccount(); };
