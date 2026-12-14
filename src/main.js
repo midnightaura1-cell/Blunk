@@ -4,6 +4,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
 const { spawn } = require('child_process');
+const novaEngine = require('./engine');
 
 let win, watcher, agent;
 // ---------- settings (model, API key encrypted with macOS Keychain via safeStorage) ----------
@@ -60,7 +61,7 @@ async function checkKey(key) {
 function startSession(u) { const s = loadSettings(); s.session = u.email; s.engine = u.engine || 'key'; if (u.key) s.key = u.key; else delete s.key; saveSettings(s); return { user: pub(u), engine: s.engine }; }
 ipcMain.handle('auth:session', () => { const s = loadSettings(); const u = readUsers()[s.session]; if (!u) return null; const eng = u.engine || 'key'; if (eng === 'key' && !(u.key && s.key)) return null; return pub(u); });
 ipcMain.handle('auth:register', async (_e, { name, email, password, apiKey, engine }) => {
-  engine = ['key', 'claude', 'chatgpt'].includes(engine) ? engine : 'key';
+  engine = ['key', 'claude', 'chatgpt', 'nova'].includes(engine) ? engine : 'key';
   email = String(email || '').trim().toLowerCase(); name = String(name || '').trim();
   if (!name) return { error: 'Please enter your name.' };
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: 'Please enter a valid email.' };
@@ -77,7 +78,7 @@ ipcMain.handle('auth:login', async (_e, { email, password, apiKey, engine }) => 
   if (!u) return { error: 'No account with that email. Create one first.' };
   const a = Buffer.from(hashPw(String(password || ''), u.salt), 'hex'), b = Buffer.from(u.hash, 'hex');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { error: 'Wrong password. Try again.' };
-  if (engine && ['claude', 'chatgpt'].includes(engine)) { u.engine = engine; writeUsers(users); }
+  if (engine && ['claude', 'chatgpt', 'nova'].includes(engine)) { u.engine = engine; writeUsers(users); }
   else if (engine === 'key') { u.engine = 'key'; }
   if ((u.engine || 'key') === 'key' && (apiKey || !u.key)) {
     if (!apiKey) return { error: 'Add your Anthropic API key to finish signing in — you only do this once.', needKey: true };
@@ -87,9 +88,37 @@ ipcMain.handle('auth:login', async (_e, { email, password, apiKey, engine }) => 
   return startSession(u);
 });
 ipcMain.handle('auth:logout', () => { const s = loadSettings(); delete s.session; delete s.key; delete s.engine; saveSettings(s); return true; });
+function novaCfg() {
+  const s = loadSettings(); const n = s.nova || {}; const provider = n.provider || 'local';
+  let key = ''; if (n.key) { try { key = safeStorage.decryptString(Buffer.from(n.key, 'base64')); } catch {} }
+  return { provider, model: n.model || novaEngine.PROVIDERS[provider].model, base: novaEngine.PROVIDERS[provider].base, key };
+}
+ipcMain.handle('nova:config', () => { const c = novaCfg(); return { provider: c.provider, model: c.model, hasKey: !!c.key, providers: novaEngine.PROVIDERS }; });
+ipcMain.handle('nova:set', (_e, { provider, model, key }) => {
+  const s = loadSettings(); s.nova = s.nova || {};
+  if (provider && novaEngine.PROVIDERS[provider]) { if (s.nova.provider !== provider) { delete s.nova.model; delete s.nova.key; } s.nova.provider = provider; }
+  if (model !== undefined) { if (model) s.nova.model = String(model).trim(); else delete s.nova.model; }
+  if (key !== undefined) { if (key) s.nova.key = encKey(String(key).trim()); else delete s.nova.key; }
+  saveSettings(s); return true;
+});
+ipcMain.handle('nova:local', () => novaEngine.localStatus(novaCfg().model));
+ipcMain.handle('nova:install-local', async () => {
+  // download the free local AI runtime (Ollama) and start it — macOS only
+  if (process.platform !== 'darwin') { shell.openExternal('https://ollama.com/download'); return { ok: false, msg: 'Install Ollama from ollama.com/download' }; }
+  send('nova:progress', { status: 'Downloading the local AI runtime…' });
+  const r = await sh('cd /tmp && curl -fsSL -o NovaOllama.zip https://ollama.com/download/Ollama-darwin.zip && ditto -xk NovaOllama.zip /Applications && rm -f NovaOllama.zip && open -a Ollama');
+  if (!r.ok) { shell.openExternal('https://ollama.com/download'); return { ok: false, msg: 'Automatic install failed — the download page is open; install it, then come back.' }; }
+  for (let i = 0; i < 30; i++) { await new Promise(res => setTimeout(res, 1000)); if ((await novaEngine.localStatus('x')).running) return { ok: true }; }
+  return { ok: false, msg: 'Installed — open the Ollama app once, then try again.' };
+});
+ipcMain.handle('nova:pull', async () => {
+  const m = novaCfg().model;
+  try { await novaEngine.pullModel(m, (j) => send('nova:progress', { status: j.status, completed: j.completed, total: j.total })); return { ok: true }; }
+  catch (e) { return { ok: false, msg: String(e.message || e) }; }
+});
 ipcMain.handle('engine:get', () => loadSettings().engine || 'key');
 ipcMain.handle('engine:set', (_e, eng) => {
-  if (!['key', 'claude', 'chatgpt'].includes(eng)) return false;
+  if (!['key', 'claude', 'chatgpt', 'nova'].includes(eng)) return false;
   const s = loadSettings(); s.engine = eng; saveSettings(s);
   const users = readUsers(); if (s.session && users[s.session]) { users[s.session].engine = eng; writeUsers(users); }
   return true;
@@ -210,6 +239,12 @@ ipcMain.handle('settings:key', (_e, key) => {
 });
 ipcMain.handle('account:status', async () => {
   const eng = loadSettings().engine || 'key';
+  if (eng === 'nova') {
+    const c = novaCfg();
+    if (c.provider === 'local') { const l = await novaEngine.localStatus(c.model);
+      return l.running && l.hasModel ? { ok: true, how: 'Nova Engine · ' + c.model + ' on this Mac' } : { ok: false, how: 'Nova Engine', local: l }; }
+    return c.key ? { ok: true, how: 'Nova Engine · ' + c.model } : { ok: false, how: 'Nova Engine', needKey: true };
+  }
   if (eng === 'chatgpt') {
     const r = await sh('codex login status < /dev/null');
     if (/command not found|not found: codex/i.test(r.out)) return { ok: false, how: 'ChatGPT', missing: true };
@@ -481,6 +516,7 @@ ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins, mode, userNa
     ? '\n\nMODE: CHAT / PLAN. Do NOT create, edit or delete any files and do not run commands. Talk with the user like a thoughtful product partner: ask clarifying questions when useful, suggest ideas, and when ready write a clear numbered build plan (pages, features, design, files). End by asking if they want to build it.'
     : '\n\nMODE: BUILD. If an earlier plan was agreed in this conversation, follow it.');
   if ((st.engine || 'key') === 'chatgpt') return runChatGPT({ cwd, message, chat, sysFull });
+  if (st.engine === 'nova') return runNova({ cwd, message, chat, sysFull, resume });
   const cmd = 'claude -p "$NOVA_MSG" --output-format stream-json --verbose ' + (chat
     ? `--disallowedTools "Write Edit MultiEdit NotebookEdit Bash" --allowedTools "Skill Read Glob Grep WebFetch WebSearch ${mcpTools}" `
     : '--permission-mode acceptEdits ') + (chat ? '' :
@@ -506,6 +542,22 @@ ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins, mode, userNa
   });
 });
 
+// Nova Engine: Nova's own agent loop (src/engine.js), with Nova's skills built into its instructions
+function skillsText() {
+  const off = new Set(loadSettings().skillsOff || []); let t = '';
+  for (const n of bundledSkills()) { if (off.has(n)) continue;
+    t += '\n\n### Skill: ' + n + '\n' + fs.readFileSync(path.join(SKILL_SRC, n, 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?---\s*/, ''); }
+  return t;
+}
+function runNova({ cwd, message, chat, sysFull, resume }) {
+  const system = sysFull.replace('Use your installed skills (nova-*) whenever they apply — e.g. nova-frontend-design for every UI. ', '') +
+    '\n\nYou work through your tools: list_files, read_file, write_file, edit_file (paths are relative to the project). Always write complete files. When done, reply with one or two short sentences.' +
+    '\n\nYOUR BUILT-IN SKILLS (follow the ones that apply):' + skillsText();
+  const h = novaEngine.run({ cwd, message, system, chat, cfg: novaCfg(), resume,
+    emit: (e) => send('agent:event', e),
+    done: (info) => { agent = null; if (info.err && !info.login) send('agent:event', { type: 'result', is_error: true, result: info.err }); send('agent:done', { ...info, engine: 'nova' }); } });
+  agent = { kill: () => h.stop() };
+}
 // ChatGPT engine: OpenAI's Codex CLI signed in with the user's ChatGPT plan. Its JSON events are
 // translated into the same shape the Claude engine emits, so the chat, steps and preview work unchanged.
 function runChatGPT({ cwd, message, chat, sysFull }) {

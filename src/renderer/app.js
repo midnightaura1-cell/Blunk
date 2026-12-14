@@ -413,6 +413,7 @@ async function refreshAccount() {
 async function engineSignIn() {
   const eng = await N.engine();
   if (eng === 'key') { openSettings('acct'); return; }
+  if (eng === 'nova') { openSettings('acct'); const c = await N.novaConfig(); if (c.provider === 'local') novaSetupLocal(); return; }
   $('#acct-status').textContent = 'Signing in…';
   say(eng === 'chatgpt' ? 'Connecting your ChatGPT account — sign in in the window that opens. No credits are used; it runs on your ChatGPT plan.' : 'Connecting your Claude account — sign in in the window that opens. No credits are used; it runs on your Claude plan.');
   eng === 'chatgpt' ? N.gptLogin() : N.login();
@@ -421,8 +422,10 @@ $('#acct-login').onclick = engineSignIn;
 async function paintEngine() {
   const eng = await N.engine();
   document.querySelectorAll('#st-eng button').forEach(b => b.classList.toggle('on', b.dataset.e === eng));
-  $('#acct-login').classList.toggle('hidden', eng === 'key');
-  document.querySelectorAll('#t-acct .card.col').forEach(c => c.classList.toggle('hidden', eng !== 'key'));
+  $('#acct-login').classList.toggle('hidden', eng === 'key' || eng === 'nova');
+  document.querySelectorAll('#t-acct .card.col:not(#nova-set)').forEach(c => c.classList.toggle('hidden', eng !== 'key'));
+  $('#nova-set').classList.toggle('hidden', eng !== 'nova'); if (eng === 'nova') paintNova();
+  const pill0 = $('#model-pill'); if (pill0 && eng === 'nova') { const c = await N.novaConfig(); pill0.textContent = '✦ Nova · ' + c.model.split(':')[0]; }
   const pill = $('#model-pill'); if (pill && eng === 'chatgpt') pill.textContent = '◈ ChatGPT';
 }
 document.querySelectorAll('#st-eng button').forEach(b => b.onclick = async () => { await N.setEngine(b.dataset.e); await paintEngine(); const st = await refreshAccount(); if (!st.ok && b.dataset.e !== 'key') engineSignIn(); });
@@ -530,7 +533,7 @@ function setAuthMode(m) {
   $('#a-err').textContent = ''; (m === 'up' ? $('#a-name') : $('#a-email')).focus();
 }
 document.querySelectorAll('.auth-tabs button').forEach(b => b.onclick = () => setAuthMode(b.dataset.a));
-S.authEngine = localStorage.getItem('nova:engine') || 'claude';
+S.authEngine = localStorage.getItem('nova:engine') || 'nova';
 function pickAuthEngine(e) {
   S.authEngine = e; localStorage.setItem('nova:engine', e);
   document.querySelectorAll('#a-eng button').forEach(b => b.classList.toggle('on', b.dataset.e === e));
@@ -621,3 +624,42 @@ N.on('login:done', async (r) => {
   });
   $('#as-close').onclick = () => { close(); N.mcpAuthCancel(); N.loginCancel && N.loginCancel(); };
 })();
+
+// ---------- Nova Engine setup ----------
+async function paintNova() {
+  const c = await N.novaConfig();
+  document.querySelectorAll('#nv-prov button').forEach(b => b.classList.toggle('on', b.dataset.p === c.provider));
+  $('#nv-model').value = c.model;
+  $('#nv-local').classList.toggle('hidden', c.provider !== 'local'); $('#nv-cloud').classList.toggle('hidden', c.provider === 'local');
+  if (c.provider === 'local') {
+    const l = await N.novaLocal(); const st = $('#nv-local-st');
+    st.textContent = l.running && l.hasModel ? '✓ Ready — the AI runs on this Mac. Free, private, works offline.' : l.running ? 'AI runtime is running — the model still needs downloading.' : 'Not set up yet.';
+    $('#nv-setup').classList.toggle('hidden', l.running && l.hasModel); $('#nv-setup').textContent = l.running ? 'Download the model' : 'Set up free AI on this Mac';
+  } else {
+    $('#nv-key').placeholder = c.provider === 'openai' ? 'sk-… (platform.openai.com)' : 'sk-ant-… (console.anthropic.com)';
+    $('#nv-cloud-st').textContent = c.hasKey ? '✓ Key saved — Nova Engine is ready.' : 'Paste a key to use this provider (pay per use).';
+  }
+}
+document.querySelectorAll('#nv-prov button').forEach(b => b.onclick = async () => { await N.novaSet({ provider: b.dataset.p }); await paintNova(); refreshAccount(); });
+$('#nv-model-save').onclick = async () => { await N.novaSet({ model: $('#nv-model').value }); paintNova(); refreshAccount(); };
+$('#nv-key-save').onclick = async () => { await N.novaSet({ key: $('#nv-key').value }); $('#nv-key').value = ''; paintNova(); refreshAccount(); };
+async function novaSetupLocal() {
+  const btn = $('#nv-setup'), st = $('#nv-local-st'); btn.disabled = true;
+  let l = await N.novaLocal();
+  if (!l.running) { st.textContent = 'Installing the free AI runtime…'; const r = await N.novaInstall(); if (!r.ok) { st.textContent = r.msg; btn.disabled = false; return; } }
+  l = await N.novaLocal();
+  if (!l.hasModel) {
+    st.textContent = 'Downloading Nova\'s AI model…'; $('#nv-bar').classList.remove('hidden');
+    say('I\'m downloading my own AI brain onto your Mac. It\'s a one-time download — after that I build for free, even offline.');
+    const r = await N.novaPull(); $('#nv-bar').classList.add('hidden');
+    if (!r.ok) { st.textContent = 'Download failed: ' + r.msg; btn.disabled = false; return; }
+  }
+  btn.disabled = false; await paintNova(); const a = await refreshAccount();
+  if (a.ok) say('My own engine is ready ✦ I\'m running fully on your Mac now — no credits. What should we build?');
+}
+$('#nv-setup').onclick = novaSetupLocal;
+N.on('nova:progress', (p) => {
+  const st = $('#nv-local-st'); if (!st) return;
+  if (p.total) { const pc = Math.round(100 * (p.completed || 0) / p.total); st.textContent = `Downloading Nova's AI model… ${pc}%  (${(p.completed / 1e9).toFixed(1)} / ${(p.total / 1e9).toFixed(1)} GB)`; $('#nv-bar i').style.width = pc + '%'; }
+  else if (p.status) st.textContent = p.status;
+});

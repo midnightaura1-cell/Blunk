@@ -21,7 +21,8 @@
       <label class="f"><span>Password</span><input id="a-pw" type="password" autocomplete="current-password" placeholder="••••••••"><button type="button" id="a-eye" tabindex="-1">show</button></label>
       <div class="eng-pick" id="a-eng">
         <span class="eng-l">Power Nova with</span>
-        <button type="button" data-e="claude" class="on"><b>Claude plan</b><small>Pro / Max · no credits</small></button>
+        <button type="button" data-e="nova" class="on"><b>✦ Nova Engine</b><small>Nova's own AI · free on your Mac</small></button>
+        <button type="button" data-e="claude"><b>Claude plan</b><small>Pro / Max · no credits</small></button>
         <button type="button" data-e="chatgpt"><b>ChatGPT plan</b><small>Plus / Pro · no credits</small></button>
         <button type="button" data-e="key"><b>API key</b><small>pay per use</small></button>
       </div>
@@ -179,9 +180,20 @@
   <div class="spane" id="t-acct">
     <div class="card"><div class="tx"><b>AI engine</b><small id="acct-status">checking…</small></div><button class="pill" id="acct-login">Sign in</button></div>
     <div class="eng-pick set" id="st-eng">
+      <button type="button" data-e="nova"><b>✦ Nova Engine</b><small>Nova's own AI · free on your Mac</small></button>
       <button type="button" data-e="claude"><b>Claude plan</b><small>Pro / Max · no credits</small></button>
       <button type="button" data-e="chatgpt"><b>ChatGPT plan</b><small>Plus / Pro · no credits</small></button>
       <button type="button" data-e="key"><b>API key</b><small>pay per use</small></button>
+    </div>
+    <div id="nova-set" class="card col hidden">
+      <b>✦ Nova Engine</b><small>Nova's own build engine. Choose where its AI brain runs:</small>
+      <div class="itabs" id="nv-prov"><button data-p="local">On this Mac · free</button><button data-p="openai">OpenAI key</button><button data-p="anthropic">Anthropic key</button></div>
+      <div class="row2"><input id="nv-model" placeholder="model"><button class="pill ghost" id="nv-model-save">Save</button></div>
+      <div id="nv-local"><small id="nv-local-st">checking…</small>
+        <div class="nv-bar hidden" id="nv-bar"><i></i></div>
+        <button class="pill" id="nv-setup">Set up free AI on this Mac</button>
+        <small class="note">One-time download (~4.7 GB). After that Nova builds offline, with no credits and no account.</small></div>
+      <div id="nv-cloud" class="hidden"><div class="row2"><input id="nv-key" type="password" placeholder="API key"><button class="pill" id="nv-key-save">Save key</button></div><small class="note" id="nv-cloud-st"></small></div>
     </div>
     <div class="card col"><small>Your Anthropic API key — connected to your Nova account. Change it here any time. It is encrypted with your Mac Keychain and never leaves this Mac except to talk to the model.</small>
       <div class="row2"><input id="acct-key" type="password" placeholder="sk-ant-…"><button class="pill" id="acct-save">Save key</button><button class="pill ghost" id="acct-clear">Remove</button></div></div>
