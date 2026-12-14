@@ -45,7 +45,7 @@
     APPS.forEach(a => {
       const s = by[a.name];
       const state = pending === a.name ? 'wait' : !s ? 'off' : /auth|sign-in/i.test(s.status) ? 'auth' : /fail|✗/i.test(s.status) ? 'err' : 'on';
-      const label = { off: 'Not connected', auth: 'Needs sign-in', err: 'Couldn\'t reach', on: 'Connected', wait: 'Signing in in your browser…' }[state];
+      const label = { off: 'Not connected', auth: 'Needs sign-in', err: 'Couldn\'t reach', on: 'Connected', wait: 'Signing in…' }[state];
       const btn = { off: 'Connect', auth: 'Sign in', err: 'Retry', on: '', wait: 'Cancel' }[state];
       const d = document.createElement('div'); d.className = 'app ' + state;
       d.innerHTML = `<div class="alogo">${a.logo}</div><div class="atx"><b>${a.title}</b><small>${a.desc}</small><span class="ast"><i></i>${label}</span></div>
@@ -66,7 +66,7 @@
   window.renderApps = renderApps;
   N.on('app:auth', (e) => {
     const t = (APPS.find(a => a.name === e.name) || { title: e.name }).title;
-    if (e.waiting) { say(`I opened ${t} in your browser. Sign in there, and I'll bring you straight back here when it's linked.`); return; }
+    if (e.waiting) { say(`Sign in to ${t} in the window that just opened — it closes by itself once you're linked.`); return; }
     pending = null;
     if (e.ok) { say(`${t} is connected ✓ I can use it in every build now.`); figmaRefresh(); }
     else if (e.msg) say(`${t}: ${e.msg}`);

@@ -255,13 +255,13 @@ ipcMain.handle('account:login', () => {
     setTimeout(() => { try { p.kill(); } catch {} }, 800);
     if (loginWin && !loginWin.isDestroyed()) loginWin.close();
     if (ok && win && !win.isDestroyed()) { win.show(); app.focus({ steal: true }); win.focus(); }
-    send('login:done', { ok, msg });
+    send('auth:close'); send('login:done', { ok, msg });
   };
   const gotUrl = (url) => {
     if (urlSeen) return; urlSeen = true;
     // open in the user's own browser, where they're already signed in to Claude — approve there, then Nova comes back
-    status('Waiting for you to approve in your browser…'); send('login:approving');
-    shell.openExternal(url);
+    status('Waiting for you to sign in…');
+    send('auth:open', { url, title: 'Sign in to Claude' });
   };
   watchLoginUrl(gotUrl);
   status('Starting the engine…');
@@ -336,13 +336,13 @@ ipcMain.handle('mcp:auth', async (_e, name) => {
     if (done) return; done = true; clearInterval(poll); clearTimeout(idle);
     k('\x1b'); k('\x03', 300); k('\x03', 600); setTimeout(() => { try { p.kill(); } catch {} }, 1200);
     if (ok && win && !win.isDestroyed()) { win.show(); app.focus({ steal: true }); }
-    send('app:auth', { name, ok, msg });
+    send('auth:close'); send('app:auth', { name, ok, msg });
   };
   const poll = setInterval(() => {
     let u; try { u = fs.readFileSync(urlFile, 'utf8').trim(); } catch { return; }
     if (!/^https:\/\//.test(u) || st.url) return;
     st.url = true; try { fs.unlinkSync(urlFile); } catch {}
-    send('app:auth', { name, waiting: true }); shell.openExternal(u);
+    send('app:auth', { name, waiting: true }); send('auth:open', { url: u, title: 'Sign in to ' + name.charAt(0).toUpperCase() + name.slice(1) });
   }, 400);
   const step = () => {
     const t = buf;
@@ -430,5 +430,10 @@ ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins, mode, userNa
   });
 });
 
+app.on('web-contents-created', (_e, wc) => {
+  if (wc.getType() !== 'webview') return;
+  wc.setUserAgent(wc.getUserAgent().replace(/\s*(Electron|nova-code|Nova Code)\/[\d.]+/gi, ''));
+  wc.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 680, parent: win, backgroundColor: '#fff' } }));
+});
 app.whenReady().then(() => { try { syncSkills(); } catch {} buildMenu(); createWindow(); });
 app.on('window-all-closed', () => { stopAgent(); app.quit(); });

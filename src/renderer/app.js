@@ -579,3 +579,21 @@ N.on('login:done', async (r) => {
   if (st && st.ok) say('You\'re signed in. I\'m fully awake now — what are we building?');
   else if (r && r.msg) say(r.msg + ' You can try again, or paste an API key in Settings → Engine.');
 });
+
+// ---------- in-app sign-in panel (no Safari) ----------
+(() => {
+  const sheet = $('#authsheet'), v = $('#as-view');
+  const close = () => { sheet.classList.add('hidden'); try { v.stop(); } catch {} };
+  N.on('auth:open', ({ url, title }) => {
+    $('#as-title').textContent = title || 'Sign in'; $('#as-host').textContent = new URL(url).host;
+    sheet.classList.remove('hidden'); v.src = url;
+  });
+  N.on('auth:close', () => setTimeout(close, 900));
+  v.addEventListener('did-start-loading', () => $('#as-prog').classList.add('on'));
+  v.addEventListener('did-stop-loading', () => $('#as-prog').classList.remove('on'));
+  v.addEventListener('did-navigate', (e) => {
+    try { const u = new URL(e.url); $('#as-host').textContent = u.host;
+      if (/^(localhost|127\.0\.0\.1)$/.test(u.hostname)) { $('#as-title').textContent = 'Linked ✓'; setTimeout(close, 1200); } } catch {}
+  });
+  $('#as-close').onclick = () => { close(); N.mcpAuthCancel(); N.loginCancel && N.loginCancel(); };
+})();

@@ -65,7 +65,7 @@
 </div></section>
 <section class="view" id="v-integ"><div class="vin wide">
   <div class="vtop"><h2>Connect</h2></div>
-  <p class="lead s">Connect your apps so Nova can read your designs, docs and data while it builds. Click Connect, sign in to the app in your browser, and you come straight back here — linked.</p>
+  <p class="lead s">Connect your apps so Nova can read your designs, docs and data while it builds. Click Connect, sign in right here inside Nova, and you're linked.</p>
   <div class="apps" id="apps"></div>
   <div class="sub">NOVA ADD-ONS</div>
   <p class="lead s" style="margin-top:-4px">Extra instructions Nova follows in every build.</p>
@@ -158,6 +158,12 @@
 </main>
 </div>
 
+<div id="authsheet" class="hidden"><div class="as-box">
+  <div class="as-bar"><span class="as-lock">🔒</span><span id="as-host"></span><b id="as-title">Sign in</b><button id="as-close">Cancel</button></div>
+  <div class="as-prog" id="as-prog"></div>
+  <webview id="as-view" partition="persist:nova-auth" allowpopups></webview>
+  <div class="as-foot">You're signing in inside Nova. When it's done, this closes and you're linked.</div>
+</div></div>
 <div id="settings" class="hidden"><div class="pbox sbox">
   <div class="vhead"><span>⚙ SETTINGS</span><button id="st-close">✕</button></div>
   <div class="stabs"><button data-t="me">Profile</button><button data-t="acct" class="on">Engine</button><button data-t="model">AI Model</button></div>
