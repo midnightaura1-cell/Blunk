@@ -18,5 +18,14 @@ contextBridge.exposeInMainWorld('nova', {
   figmaStatus: () => ipcRenderer.invoke('figma:status'),
   figmaConnect: (m) => ipcRenderer.invoke('figma:connect', m),
   figmaDisconnect: () => ipcRenderer.invoke('figma:disconnect'),
+  settings: () => ipcRenderer.invoke('settings:get'),
+  setModel: (m) => ipcRenderer.invoke('settings:model', m),
+  setKey: (k) => ipcRenderer.invoke('settings:key', k),
+  accountStatus: () => ipcRenderer.invoke('account:status'),
+  login: () => ipcRenderer.invoke('account:login'),
+  mcpList: () => ipcRenderer.invoke('mcp:list'),
+  mcpAdd: (o) => ipcRenderer.invoke('mcp:add', o),
+  mcpRemove: (n) => ipcRenderer.invoke('mcp:remove', n),
+  mcpAuth: () => ipcRenderer.invoke('mcp:auth'),
   on
 });

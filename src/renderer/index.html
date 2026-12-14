@@ -27,6 +27,7 @@
       <div id="face" class="asleep"><div class="eye l"><i></i></div><div class="eye r"><i></i></div><div class="mouth"></div><span class="zz">z<b>z</b></span></div>
       <div class="who"><div class="nm">Nova</div><div id="agent-state" class="state">waking up…</div></div>
       <div id="heart" title="Engine status"></div>
+      <button id="b-settings" class="gear" title="Settings — account, AI model, MCP">⚙</button>
     </div>
     <div id="chat">
       <div class="hello"><h2 id="greet"></h2>
@@ -40,6 +41,7 @@
       <div class="row">
         <button type="button" id="b-attach" class="tool" title="Upload files from your Mac">＋ Upload</button>
         <button type="button" id="b-plugins" class="tool" title="Plugins">⧉ Plugins <span id="plug-count"></span></button>
+        <span id="model-pill" class="mpill" title="AI model — click to change"></span>
         <span id="figma-pill" class="hidden" title="Figma connected">◉ Figma</span>
         <span class="hint">drop or paste files</span>
         <button type="button" id="b-stop" class="pill ghost hidden">■ Stop</button>
@@ -80,6 +82,28 @@
   </section>
 </div>
 
+<div id="settings" class="hidden"><div class="pbox sbox">
+  <div class="vhead"><span>⚙ SETTINGS</span><button id="st-close">✕</button></div>
+  <div class="stabs"><button data-t="acct" class="on">Account</button><button data-t="model">AI Model</button><button data-t="mcp">MCP Servers</button></div>
+  <div class="spane" id="t-acct">
+    <div class="card"><div class="tx"><b>Engine sign-in</b><small id="acct-status">checking…</small></div><button class="pill" id="acct-login">Sign in with Claude</button></div>
+    <div class="or">or use an API key</div>
+    <div class="card col"><small>Paste an Anthropic API key (from console.anthropic.com). It is encrypted with your Mac Keychain and never leaves this Mac except to talk to the model.</small>
+      <div class="row2"><input id="acct-key" type="password" placeholder="sk-ant-…"><button class="pill" id="acct-save">Save key</button><button class="pill ghost" id="acct-clear">Remove</button></div></div>
+    <button class="pill ghost" id="acct-check">↻ Check again</button>
+  </div>
+  <div class="spane hidden" id="t-model"><div id="models"></div><small class="note">Nova uses the chosen model for every build. Opus is the most capable, Haiku the fastest.</small></div>
+  <div class="spane hidden" id="t-mcp">
+    <div class="sub">CONNECTED</div><div id="mcp-list"></div>
+    <div class="sub">ONE-CLICK ADD</div><div id="mcp-presets"></div>
+    <div class="sub">CUSTOM SERVER</div>
+    <div class="card col"><div class="row2"><input id="mcp-name" placeholder="name (e.g. supabase)"><select id="mcp-type"><option value="http">HTTP URL</option><option value="sse">SSE URL</option><option value="stdio">Command</option></select></div>
+      <input id="mcp-target" placeholder="https://… or a command like: npx -y some-mcp-server">
+      <input id="mcp-env" placeholder="optional env vars: KEY=value, KEY2=value">
+      <div class="row2"><span id="mcp-msg" class="note"></span><button class="pill" id="mcp-add">Add server</button></div></div>
+    <button class="pill ghost" id="mcp-auth">Sign in to a server (opens Terminal)</button>
+  </div>
+</div></div>
 <div id="plugins" class="hidden"><div class="pbox">
   <div class="vhead"><span>⧉ PLUGINS — give Nova new powers</span><button id="pl-close">✕</button></div>
   <div id="figma-card">

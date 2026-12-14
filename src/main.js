@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -6,6 +6,11 @@ const os = require('os');
 const { spawn } = require('child_process');
 
 let win, watcher, agent;
+// ---------- settings (model, API key encrypted with macOS Keychain via safeStorage) ----------
+const SETTINGS = () => path.join(app.getPath('userData'), 'nova-settings.json');
+function loadSettings() { try { return JSON.parse(fs.readFileSync(SETTINGS(), 'utf8')); } catch { return {}; } }
+function saveSettings(s) { fs.writeFileSync(SETTINGS(), JSON.stringify(s, null, 2)); }
+function getApiKey() { const s = loadSettings(); if (!s.key) return ''; try { return safeStorage.decryptString(Buffer.from(s.key, 'base64')); } catch { return ''; } }
 const PROJECTS = path.join(os.homedir(), 'NovaProjects');
 
 function createWindow() {
@@ -73,7 +78,7 @@ ipcMain.handle('openSafari', (_e, url) => {
   if (process.platform === 'darwin') spawn('open', ['-a', 'Safari', url]); else shell.openExternal(url);
 });
 // ---------- Figma (official Figma MCP server, plugged into the engine) ----------
-const sh = (cmd) => new Promise(res => { let out = ''; const p = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd]);
+const sh = (cmd) => new Promise(res => { let out = ''; const p = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { stdio: ['ignore', 'pipe', 'pipe'] });
   p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d); p.on('close', c => res({ ok: c === 0, out })); p.on('error', e => res({ ok: false, out: String(e) })); });
 ipcMain.handle('figma:status', async () => {
   const r = await sh('claude mcp list'); const line = r.out.split('\n').find(l => /^figma/i.test(l.trim())) || '';
@@ -90,6 +95,42 @@ ipcMain.handle('figma:connect', async (_e, mode) => {
   return r;
 });
 ipcMain.handle('figma:disconnect', () => sh('claude mcp remove figma --scope user'));
+ipcMain.handle('settings:get', () => { const s = loadSettings(); return { model: s.model || '', hasKey: !!s.key }; });
+ipcMain.handle('settings:model', (_e, model) => { const s = loadSettings(); s.model = model; saveSettings(s); return true; });
+ipcMain.handle('settings:key', (_e, key) => {
+  const s = loadSettings();
+  if (!key) delete s.key; else s.key = safeStorage.encryptString(key.trim()).toString('base64');
+  saveSettings(s); return true;
+});
+ipcMain.handle('account:status', async () => {
+  if (getApiKey()) return { ok: true, how: 'API key' };
+  const r = await sh('claude -p "reply with: ok" --max-turns 1 < /dev/null');
+  if (/not logged in|\/login|authentication|invalid api key/i.test(r.out)) return { ok: false };
+  return { ok: r.ok, how: 'Claude account', out: r.out.slice(-200) };
+});
+ipcMain.handle('account:login', () => {
+  if (process.platform === 'darwin') spawn('osascript', ['-e', 'tell application "Terminal" to activate', '-e', 'tell application "Terminal" to do script "clear; echo \"✦ Nova: sign in below. Type /login if it does not start by itself, then close this window.\"; claude /login"']);
+  return true;
+});
+// ---------- MCP servers (managed through the engine) ----------
+async function mcpList() {
+  const r = await sh('claude mcp list < /dev/null');
+  return r.out.split('\n').map(l => l.trim()).map(l => /^([\w.-]+):\s+(.+?)\s+-\s+(.+)$/.exec(l)).filter(Boolean)
+    .map(m => ({ name: m[1], target: m[2], status: m[3] }));
+}
+ipcMain.handle('mcp:list', () => mcpList());
+ipcMain.handle('mcp:add', async (_e, { name, type, target, env }) => {
+  const safe = String(name).replace(/[^\w.-]/g, '');
+  const q = (v) => "'" + String(v).replace(/'/g, "'\\''") + "'";
+  const envs = (env || []).filter(Boolean).map(e => '-e ' + q(e)).join(' ');
+  const cmd = type === 'stdio'
+    ? `claude mcp add --scope user ${envs} ${safe} -- ${target}`
+    : `claude mcp add --scope user --transport ${type} ${safe} ${q(target)}`;
+  await sh(`claude mcp remove ${safe} --scope user`);
+  return sh(cmd + ' < /dev/null');
+});
+ipcMain.handle('mcp:remove', (_e, name) => sh(`claude mcp remove ${String(name).replace(/[^\w.-]/g, '')} --scope user`));
+ipcMain.handle('mcp:auth', () => ipcMain.emit('noop') || (process.platform === 'darwin' && spawn('osascript', ['-e', 'tell application "Terminal" to activate', '-e', 'tell application "Terminal" to do script "clear; echo \"✦ Nova: type /mcp, pick the server, choose Authenticate. Close when done.\"; claude"'])));
 ipcMain.handle('engineCheck', () => new Promise(res => {
   const p = spawn(process.env.SHELL || '/bin/zsh', ['-lc', 'command -v claude']);
   p.on('close', c => res(c === 0)); p.on('error', () => res(false));
@@ -109,18 +150,21 @@ ipcMain.on('watch', (_e, dir) => {
 // ---------- agent (Claude Code CLI as the engine) ----------
 function stopAgent() { if (agent) { agent.kill('SIGTERM'); agent = null; send('agent:done', { stopped: true }); } }
 ipcMain.on('agent:stop', stopAgent);
-ipcMain.on('agent:run', (_e, { cwd, message, resume, plugins }) => {
+ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins }) => {
   if (agent) return;
+  const st = loadSettings(); const key = getApiKey();
+  const mcpTools = (await mcpList()).map(m => 'mcp__' + m.name).join(' ');
   const sys = 'You are Nova, the build engine inside the Nova Code app. Build what the user asks as files in the current folder. ' +
     'For websites and small apps, always create a runnable index.html at the folder root (plain HTML/CSS/JS unless asked otherwise) so the live preview can show it. Keep replies short, warm and human — you are a friendly, curious builder. Files the user uploads are in ./uploads; use them. ' +
     'If the user gives a figma.com link and Figma tools (mcp__figma__*) are available, call get_design_context (and get_screenshot) for that node first, then build it to match the design closely: same layout, spacing, fonts, colors and images — as a live, working project.' + (plugins ? '\n\nACTIVE PLUGINS:\n' + plugins : '');
   const cmd = 'claude -p "$NOVA_MSG" --output-format stream-json --verbose --permission-mode acceptEdits ' +
-    '--allowedTools "Read Write Edit Glob Grep Bash(npm:*) Bash(npx:*) Bash(mkdir:*) Bash(ls:*) Bash(node:*) mcp__figma" ' +
+    `--allowedTools "Read Write Edit Glob Grep WebFetch WebSearch Bash(npm:*) Bash(npx:*) Bash(mkdir:*) Bash(ls:*) Bash(node:*) Bash(cp:*) Bash(mv:*) ${mcpTools}" ` +
+    (st.model ? `--model ${st.model} ` : '') +
     '--append-system-prompt "$NOVA_SYS"' + (resume ? ' --continue' : '');
-  agent = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd, env: { ...process.env, NOVA_MSG: message, NOVA_SYS: sys } });
-  let buf = '', err = '';
+  agent = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOVA_MSG: message, NOVA_SYS: sys, ...(key ? { ANTHROPIC_API_KEY: key } : {}) } });
+  let buf = '', err = '', out = '';
   agent.stdout.on('data', d => {
-    buf += d; let i;
+    buf += d; out = (out + d).slice(-2000); let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (!line) continue;
@@ -130,8 +174,9 @@ ipcMain.on('agent:run', (_e, { cwd, message, resume, plugins }) => {
   agent.stderr.on('data', d => { err += d; });
   agent.on('close', code => {
     const missing = /command not found|not found: claude/.test(err) || code === 127;
+    const login = /not logged in|please run \/login|invalid api key|authentication/i.test(err + out);
     agent = null;
-    send('agent:done', { code, missing, err: err.slice(-800) });
+    send('agent:done', { code, missing, login, err: err.slice(-800) });
   });
 });
 

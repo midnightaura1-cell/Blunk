@@ -153,7 +153,7 @@ N.on('agent:event', (ev) => {
         const m = /localhost:(\d+)/.exec(c.input?.command || ''); if (m) devUrl = 'http://localhost:' + m[1];
       }
     }
-  } else if (ev.type === 'result' && ev.is_error) add('step err', String(ev.result || 'The build hit an error.'));
+  } else if (ev.type === 'result' && ev.is_error && !/not logged in|\/login/i.test(ev.result || '')) add('step err', String(ev.result || 'The build hit an error.'));
   else if (ev.type === 'raw') add('step', ev.text);
 });
 N.on('agent:done', ({ missing, stopped, code, err }) => {
@@ -162,7 +162,7 @@ N.on('agent:done', ({ missing, stopped, code, err }) => {
   if (missing) say( 'Nova needs its engine (Claude Code). In Terminal run:\n\nnpm install -g @anthropic-ai/claude-code\nclaude\n\nLog in once, then come back and try again.'); 
   if (missing) $('#heart').classList.remove('alive');
   else if (stopped) add('step err', '■ stopped');
-  else if (code && err) add('step err', err.trim().split('\n').slice(-3).join('\n'));
+  else if (code && err && !/not logged in|\/login/i.test(err)) add('step err', err.trim().split('\n').slice(-3).join('\n'));
   engine(false); renderTree(); setTimeout(loadPreview, 300);
 });
 N.on('fs:changed', () => { renderTree(); if (!S.busy) loadPreview(); else clearTimeout(S.t), S.t = setTimeout(loadPreview, 1200); });
@@ -350,3 +350,110 @@ $('#prompt').addEventListener('input', () => {
   }
 });
 setTimeout(figmaRefresh, 4000);
+
+// ================= Settings: account, AI model, MCP =================
+const MODELS = [
+  { id: 'opus', name: 'Claude Opus', desc: 'Most capable — best for big apps and hard problems' },
+  { id: 'sonnet', name: 'Claude Sonnet', desc: 'Fast and smart — great default for most builds' },
+  { id: 'haiku', name: 'Claude Haiku', desc: 'Fastest and lightest — quick edits and small pages' },
+  { id: '', name: 'Engine default', desc: 'Let Claude Code pick its default model' }
+];
+const MCP_PRESETS = [
+  { name: 'figma', ico: '◐', title: 'Figma', desc: 'Read your Figma designs and build them', type: 'http', target: 'https://mcp.figma.com/mcp', auth: true },
+  { name: 'playwright', ico: '◎', title: 'Browser (Playwright)', desc: 'Nova can open, click and test pages in a real browser', type: 'stdio', target: 'npx -y @playwright/mcp@latest' },
+  { name: 'context7', ico: '▤', title: 'Context7 Docs', desc: 'Up-to-date docs for any library while building', type: 'stdio', target: 'npx -y @upstash/context7-mcp' },
+  { name: 'notion', ico: '▣', title: 'Notion', desc: 'Use your Notion pages as specs and content', type: 'http', target: 'https://mcp.notion.com/mcp', auth: true },
+  { name: 'linear', ico: '◇', title: 'Linear', desc: 'Build from your Linear issues', type: 'http', target: 'https://mcp.linear.app/mcp', auth: true },
+  { name: 'memory', ico: '◌', title: 'Memory', desc: 'Nova remembers facts across builds', type: 'stdio', target: 'npx -y @modelcontextprotocol/server-memory' }
+];
+function openSettings(tab = 'acct') {
+  $('#settings').classList.remove('hidden');
+  document.querySelectorAll('.stabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+  document.querySelectorAll('.spane').forEach(p => p.classList.toggle('hidden', p.id !== 't-' + tab));
+  if (tab === 'acct') refreshAccount(); if (tab === 'model') renderModels(); if (tab === 'mcp') renderMcp();
+}
+$('#b-settings').onclick = () => openSettings();
+$('#st-close').onclick = () => $('#settings').classList.add('hidden');
+$('#settings').onclick = (e) => { if (e.target.id === 'settings') $('#settings').classList.add('hidden'); };
+document.querySelectorAll('.stabs button').forEach(b => b.onclick = () => openSettings(b.dataset.t));
+$('#model-pill').onclick = () => openSettings('model');
+
+// account
+async function refreshAccount() {
+  const el = $('#acct-status'); el.textContent = 'checking the engine…'; el.classList.remove('ok');
+  const st = await N.accountStatus();
+  el.textContent = st.ok ? `Signed in ✓ (${st.how}) — Nova is ready to build` : 'Not signed in — click "Sign in with Claude", or paste an API key below';
+  el.classList.toggle('ok', st.ok); $('#heart').classList.toggle('alive', st.ok);
+  setState(st.ok ? 'awake · listening' : 'awake · needs sign-in');
+  return st;
+}
+$('#acct-login').onclick = () => { N.login(); say('A Terminal window opened. Sign in to your Claude account there (it opens your browser), then come back — I\'ll check automatically.'); S.waitLogin = true; };
+$('#acct-check').onclick = refreshAccount;
+$('#acct-save').onclick = async () => { const k = $('#acct-key').value.trim(); if (!k) return; await N.setKey(k); $('#acct-key').value = ''; refreshAccount(); };
+$('#acct-clear').onclick = async () => { await N.setKey(''); refreshAccount(); };
+addEventListener('focus', () => { if (S.waitLogin) { S.waitLogin = false; refreshAccount().then(st => st.ok && say('You\'re signed in. I\'m fully awake now — what are we building?')); } });
+
+// model
+async function renderModels() {
+  const cur = (await N.settings()).model; const box = $('#models'); box.innerHTML = '';
+  MODELS.forEach(m => {
+    const d = document.createElement('div'); d.className = 'model' + (m.id === cur ? ' on' : '');
+    d.innerHTML = '<span class="dot"></span><div class="tx"><b></b><small></small></div>';
+    d.querySelector('b').textContent = m.name; d.querySelector('small').textContent = m.desc;
+    d.onclick = async () => { await N.setModel(m.id); renderModels(); updateModelPill(); };
+    box.appendChild(d);
+  });
+}
+async function updateModelPill() { const id = (await N.settings()).model; $('#model-pill').textContent = '◈ ' + (MODELS.find(m => m.id === id)?.name.replace('Claude ', '') || 'Default'); }
+
+// mcp
+async function renderMcp() {
+  const list = $('#mcp-list'); list.innerHTML = '<small class="note">loading…</small>';
+  const servers = await N.mcpList(); list.innerHTML = '';
+  if (!servers.length) list.innerHTML = '<small class="note">No MCP servers yet — add one below.</small>';
+  servers.forEach(s => {
+    const ok = /connected|✓/i.test(s.status) && !/fail|✗|auth/i.test(s.status);
+    const d = document.createElement('div'); d.className = 'srv';
+    d.innerHTML = `<div class="tx"><b></b><small></small></div><span class="st ${ok ? 'ok' : ''}"></span>${/auth/i.test(s.status) ? '<button class="a">Sign in</button>' : ''}<button class="r">Remove</button>`;
+    d.querySelector('b').textContent = s.name; d.querySelector('small').textContent = s.target; d.querySelector('.st').textContent = ok ? '● connected' : s.status.replace(/^[!✗✓]\s*/, '');
+    d.querySelector('.r').onclick = async () => { await N.mcpRemove(s.name); renderMcp(); };
+    d.querySelector('.a')?.addEventListener('click', () => N.mcpAuth());
+    list.appendChild(d);
+  });
+  const names = new Set(servers.map(s => s.name)); const pre = $('#mcp-presets'); pre.innerHTML = '';
+  MCP_PRESETS.forEach(p => {
+    const d = document.createElement('div'); d.className = 'srv';
+    d.innerHTML = `<span>${p.ico}</span><div class="tx"><b></b><small></small></div><button>${names.has(p.name) ? 'Added ✓' : '＋ Add'}</button>`;
+    d.querySelector('b').textContent = p.title; d.querySelector('small').textContent = p.desc;
+    d.querySelector('button').onclick = async (e) => {
+      e.target.textContent = 'adding…'; const r = await N.mcpAdd(p);
+      if (!r.ok) { e.target.textContent = 'failed'; $('#mcp-msg').textContent = r.out.trim().split('\n').pop(); return; }
+      if (p.auth) { say(`${p.title} added. It needs a one-time sign-in: a Terminal opens — type /mcp, pick ${p.name}, choose Authenticate.`); N.mcpAuth(); }
+      else say(`${p.title} is connected. I can use it in every build now.`);
+      renderMcp();
+    };
+    pre.appendChild(d);
+  });
+}
+$('#mcp-add').onclick = async () => {
+  const name = $('#mcp-name').value.trim(), target = $('#mcp-target').value.trim(), type = $('#mcp-type').value;
+  if (!name || !target) { $('#mcp-msg').textContent = 'Name and URL/command are required.'; return; }
+  const env = $('#mcp-env').value.split(',').map(x => x.trim()).filter(x => /^\w+=/.test(x));
+  $('#mcp-msg').textContent = 'adding…'; const r = await N.mcpAdd({ name, type, target, env });
+  $('#mcp-msg').textContent = r.ok ? 'Added ✓' : 'Failed: ' + r.out.trim().split('\n').pop();
+  if (r.ok) { $('#mcp-name').value = $('#mcp-target').value = $('#mcp-env').value = ''; renderMcp(); }
+};
+$('#mcp-auth').onclick = () => N.mcpAuth();
+
+// friendly sign-in card when the engine says "Not logged in"
+N.on('agent:done', ({ login }) => {
+  if (!login) return;
+  hideTyping(); $('#heart').classList.remove('alive'); setState('awake · needs sign-in');
+  const c = document.createElement('div'); c.className = 'login-card';
+  c.innerHTML = '<b>✦ I need to sign in before I can build</b><p>Connect your Claude account once (opens Terminal + browser), or paste an API key in Settings.</p><div class="row2"><button class="pill">Sign in with Claude</button><button class="pill ghost">Use API key</button></div>';
+  c.querySelectorAll('button')[0].onclick = () => $('#acct-login').click();
+  c.querySelectorAll('button')[1].onclick = () => openSettings('acct');
+  chat.appendChild(c); chat.scrollTop = chat.scrollHeight;
+});
+updateModelPill();
+setTimeout(() => refreshAccount().then(st => { if (!st.ok) say('One thing before we start: I\'m not signed in yet. Click ⚙ → Account → "Sign in with Claude" (or paste an API key), and I\'ll be fully awake.'); }), 6500);
