@@ -26,7 +26,48 @@
     <p class="auth-foot">Your account is stored securely on this Mac. Passwords are encrypted and never leave it.</p>
   </div>
 </div>
-<header id="titlebar"><span class="brand">✦ &nbsp;N O V A &nbsp; C O D E</span><span id="proj-name"></span></header>
+<header id="titlebar"><span class="brand">✦ &nbsp;N O V A &nbsp; C O D E</span><span id="crumb"></span><span id="proj-name"></span></header>
+<div id="shell">
+<nav id="rail">
+  <button data-v="home" title="Home  ⌘1"><b>⌂</b><span>Home</span></button>
+  <button data-v="work" title="Workspace  ⌘2"><b>✦</b><span>Build</span></button>
+  <button data-v="projects" title="Projects  ⌘3"><b>▦</b><span>Projects</span></button>
+  <button data-v="skills" title="Skills  ⌘4"><b>◆</b><span>Skills</span></button>
+  <button data-v="integ" title="Integrations  ⌘5"><b>⧉</b><span>Connect</span></button>
+  <div class="grow"></div>
+  <button id="rail-set" title="Settings  ⌘,"><b>⚙</b><span>Settings</span></button>
+  <button id="rail-me" title="Profile"><i id="rail-av">N</i></button>
+</nav>
+<main id="views">
+<section class="view" id="v-home"><div class="vin">
+  <div class="star big">✦</div>
+  <h1 id="home-hi">Good to see you.</h1>
+  <p class="lead">What do you want to build today?</p>
+  <div class="hbox"><textarea id="home-in" rows="3" placeholder="Describe an app, a website, a game… Nova builds it live."></textarea>
+    <div class="hrow"><span class="note">Enter to start · Shift+Enter new line</span><button class="pill ghost" id="home-chat">💬 Plan in chat</button><button class="pill" id="home-go">⚒ Build it ↑</button></div></div>
+  <div class="ideas" id="home-ideas"></div>
+  <div class="sub">RECENT PROJECTS <a id="home-all">See all →</a></div>
+  <div class="pgrid" id="home-recent"></div>
+</div></section>
+<section class="view" id="v-projects"><div class="vin wide">
+  <div class="vtop"><h2>Projects</h2><button class="pill ghost" id="pj-open">⌂ Open folder…</button><button class="pill" id="pj-new">＋ New project</button></div>
+  <input id="pj-q" class="search" placeholder="Search projects">
+  <div class="pgrid" id="pj-grid"></div>
+</div></section>
+<section class="view" id="v-skills"><div class="vin wide">
+  <div class="vtop"><h2>Skills</h2></div>
+  <p class="lead s">Skills are expert playbooks Nova's engine loads automatically when a task needs them. Switch them on or off, or teach Nova your own.</p>
+  <div id="sk-list" class="sklist"></div>
+  <div class="sub">TEACH NOVA A NEW SKILL</div>
+  <div class="card col"><input id="sk-name" placeholder="Skill name (e.g. my-brand-style)"><input id="sk-desc" placeholder="When should Nova use it? (e.g. Use for every page I build for my bakery)"><textarea id="sk-body" rows="5" placeholder="Instructions: colors, fonts, rules, examples…"></textarea><div class="row2"><span class="note" id="sk-msg"></span><button class="pill" id="sk-add">Add skill</button></div></div>
+</div></section>
+<section class="view" id="v-integ"><div class="vin wide">
+  <div class="vtop"><h2>Integrations</h2></div>
+  <p class="lead s">Connect design tools, plugins and MCP servers to give Nova new powers.</p>
+  <div class="itabs"><button data-i="plug" class="on">Plugins &amp; Figma</button><button data-i="mcp">MCP Servers</button></div>
+  <div id="i-plug"></div><div id="i-mcp" class="hidden"></div>
+</div></section>
+<div class="view" id="v-work">
 <div id="app">
   <!-- FILES -->
   <aside id="files">
@@ -59,7 +100,7 @@
       <textarea id="prompt" rows="3" placeholder="Tell Nova what to build…"></textarea>
       <div class="row">
         <button type="button" id="b-attach" class="tool" title="Upload files from your Mac">＋ Upload</button>
-        <button type="button" id="b-plugins" class="tool" title="Plugins">⧉ Plugins <span id="plug-count"></span></button>
+        <span id="plug-count" class="tool plugtag"></span>
         <span id="model-pill" class="mpill" title="AI model — click to change"></span>
         <span id="figma-pill" class="hidden" title="Figma connected">◉ Figma</span>
         <span class="hint">drop or paste files</span>
@@ -108,10 +149,13 @@
     </div>
   </section>
 </div>
+</div>
+</main>
+</div>
 
 <div id="settings" class="hidden"><div class="pbox sbox">
   <div class="vhead"><span>⚙ SETTINGS</span><button id="st-close">✕</button></div>
-  <div class="stabs"><button data-t="me">Profile</button><button data-t="acct" class="on">Engine</button><button data-t="model">AI Model</button><button data-t="mcp">MCP Servers</button></div>
+  <div class="stabs"><button data-t="me">Profile</button><button data-t="acct" class="on">Engine</button><button data-t="model">AI Model</button></div>
   <div class="spane hidden" id="t-me">
     <div class="card"><div class="avatar" id="me-av">N</div><div class="tx"><b id="me-name"></b><small id="me-email"></small><small id="me-since"></small></div><button class="pill ghost" id="me-out">Sign out</button></div>
   </div>
@@ -148,5 +192,6 @@
 
 <script src="../../node_modules/monaco-editor/min/vs/loader.js"></script>
 <script src="app.js"></script>
+<script src="nav.js"></script>
 </body>
 </html>

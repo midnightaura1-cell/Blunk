@@ -31,5 +31,10 @@ contextBridge.exposeInMainWorld('nova', {
   register: (o) => ipcRenderer.invoke('auth:register', o),
   signIn: (o) => ipcRenderer.invoke('auth:login', o),
   signOut: () => ipcRenderer.invoke('auth:logout'),
+  skills: () => ipcRenderer.invoke('skills:list'),
+  skillToggle: (id, on) => ipcRenderer.invoke('skills:toggle', id, on),
+  skillAdd: (o) => ipcRenderer.invoke('skills:add', o),
+  projects: () => ipcRenderer.invoke('projects:list'),
+  trashProject: (p) => ipcRenderer.invoke('projects:trash', p),
   on
 });

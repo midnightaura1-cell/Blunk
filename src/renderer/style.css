@@ -282,3 +282,54 @@ webview{position:absolute;inset:0;width:100%;height:100%;display:flex}
 #mode-menu .ck{opacity:0}#mode-menu button.on .ck{opacity:1}
 .mfoot{font-size:10px;color:#555;padding:4px 10px 3px;border-top:1px solid #1d1d1d;margin-top:3px}
 #composer .hint{display:none}
+/* ---------- app shell ---------- */
+#crumb{font-size:11px;color:var(--mut);letter-spacing:.05em}
+#shell{display:flex;height:calc(100% - 40px)}
+#rail{width:72px;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0;border-right:1px solid var(--line);background:var(--panel)}
+#rail button{width:60px;padding:8px 0 6px;background:none;border:0;border-radius:12px;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:3px;transition:.18s;position:relative}
+#rail button b{font-size:17px;font-weight:400;line-height:1}
+#rail button span{font-size:10px;letter-spacing:.03em}
+#rail button:hover{color:#fff;background:var(--panel2)}
+#rail button.on{color:#000;background:#fff}
+#rail .grow{flex:1}
+#rail-av{width:30px;height:30px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center;font-style:normal;font-weight:600}
+#views{flex:1;position:relative;overflow:hidden}
+.view{position:absolute;inset:0;overflow:auto;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .25s ease,transform .25s ease,visibility 0s .25s}
+.view.on{opacity:1;visibility:visible;transform:none;transition:opacity .25s ease,transform .25s ease}
+#v-work{overflow:hidden}
+#v-work #app{height:100%}
+.vin{max-width:760px;margin:0 auto;padding:56px 28px 60px;text-align:center}
+.vin.wide{max-width:980px;text-align:left}
+.vin h1{font-weight:300;font-size:32px;margin:14px 0 4px}
+.vin h2{font-weight:400;font-size:24px;margin:0;flex:1}
+.lead{color:var(--mut);font-size:15px;margin:0 0 22px}.lead.s{font-size:13px;margin-top:8px}
+.vtop{display:flex;align-items:center;gap:10px}
+.hbox{border:1px solid #333;border-radius:18px;background:var(--panel);padding:14px;text-align:left;transition:.2s}
+.hbox:focus-within{border-color:#fff;box-shadow:0 0 30px rgba(255,255,255,.08)}
+.hbox textarea{width:100%;background:none;border:0;outline:0;color:#fff;font:15px inherit;font-family:inherit;resize:none}
+.hrow{display:flex;align-items:center;gap:8px}.hrow .note{flex:1}
+.ideas{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:18px 0 40px}
+.idea{background:none;border:1px solid #333;border-radius:20px;padding:6px 14px;color:#ccc;transition:.15s}
+.idea:hover{border-color:#fff;color:#fff}
+.vin .sub{display:flex;justify-content:space-between;text-align:left;font-size:10px;letter-spacing:.2em;color:var(--mut);margin:26px 0 10px}
+.sub a{cursor:pointer;letter-spacing:0;font-size:11px;color:#fff}
+.search{width:100%;margin:18px 0;background:var(--panel);border:1px solid #333;border-radius:10px;padding:10px 14px;color:#fff;outline:0}
+.search:focus{border-color:#fff}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;text-align:left}
+.pcard{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel);cursor:pointer;position:relative;transition:.2s}
+.pcard:hover{border-color:#fff;transform:translateY(-2px)}
+.thumb{height:120px;background:#fff;overflow:hidden;position:relative;display:grid;place-items:center}
+.thumb span{color:#000;font-size:30px}
+.thumb iframe{position:absolute;top:0;left:0;width:400%;height:400%;transform:scale(.25);transform-origin:0 0;border:0;pointer-events:none}
+.pmeta{padding:10px 12px;display:flex;flex-direction:column;gap:2px}.pmeta small{color:var(--mut)}
+.pact{position:absolute;top:8px;right:8px;display:flex;gap:4px;opacity:0;transition:.15s}
+.pcard:hover .pact{opacity:1}
+.pact button{background:rgba(0,0,0,.75);border:1px solid #444;border-radius:8px;padding:3px 7px;color:#fff}
+.sklist{display:flex;flex-direction:column;gap:8px}
+.tag{font-size:10px;color:var(--mut);border:1px solid #333;border-radius:10px;padding:2px 8px;margin-right:10px}
+.sklist .tx b{text-transform:capitalize}
+.itabs{display:flex;gap:6px;margin-bottom:16px}
+.itabs button{background:none;border:1px solid #333;border-radius:20px;padding:6px 14px;color:var(--mut)}
+.itabs button.on{background:#fff;color:#000;border-color:#fff}
+.plugtag{cursor:pointer;font-size:11px;color:var(--mut)}.plugtag:empty{display:none}
+.vin .card input,.vin .card textarea{background:#000;border:1px solid #333;border-radius:8px;color:#fff;padding:8px 10px;font:inherit;outline:0}

@@ -293,7 +293,7 @@ const plugState = () => JSON.parse(localStorage.getItem('nova:plugins') || '{"on
 const savePlug = (st) => { localStorage.setItem('nova:plugins', JSON.stringify(st)); updatePlugCount(); };
 const allPlugins = () => [...BUILTIN, ...plugState().custom];
 function pluginText() { const st = plugState(); return allPlugins().filter(p => st.on[p.id]).map(p => `- ${p.name}: ${p.text}`).join('\n'); }
-function updatePlugCount() { const n = Object.values(plugState().on).filter(Boolean).length; $('#plug-count').textContent = n || ''; }
+function updatePlugCount() { const n = Object.values(plugState().on).filter(Boolean).length; const t = $('#plug-count'); t.textContent = n ? `⧉ ${n} on` : ''; t.title = 'Plugins active — manage in Integrations'; }
 function renderPlugins() {
   const st = plugState(); const L = $('#pl-list'); L.innerHTML = '';
   allPlugins().forEach(p => {
@@ -304,7 +304,7 @@ function renderPlugins() {
     L.appendChild(d);
   });
 }
-$('#b-plugins').onclick = () => { renderPlugins(); $('#plugins').classList.remove('hidden'); };
+
 $('#pl-close').onclick = () => $('#plugins').classList.add('hidden');
 $('#plugins').onclick = (e) => { if (e.target.id === 'plugins') $('#plugins').classList.add('hidden'); };
 $('#pl-save').onclick = () => {
@@ -343,8 +343,8 @@ async function figmaConnect(mode) {
 $('#fg-remote').onclick = () => figmaConnect('remote');
 $('#fg-desktop').onclick = () => figmaConnect('desktop');
 $('#fg-off').onclick = async () => { await N.figmaDisconnect(); figmaRefresh(); };
-$('#b-plugins').addEventListener('click', figmaRefresh);
-addEventListener('focus', () => { if (!$('#plugins').classList.contains('hidden')) figmaRefresh(); });
+
+addEventListener('focus', () => { if (document.querySelector('#v-integ.on')) figmaRefresh(); });
 // notice Figma links in the prompt
 $('#prompt').addEventListener('input', () => {
   const v = $('#prompt').value;

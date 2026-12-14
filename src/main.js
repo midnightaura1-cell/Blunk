@@ -66,6 +66,58 @@ ipcMain.handle('auth:login', (_e, { email, password }) => {
 });
 ipcMain.handle('auth:logout', () => { const s = loadSettings(); delete s.session; saveSettings(s); return true; });
 
+// ---------- Skills (bundled, installed into ~/.claude/skills so the engine loads them) ----------
+const SKILL_SRC = path.join(__dirname, 'skills');
+const SKILL_DST = path.join(os.homedir(), '.claude', 'skills');
+function bundledSkills() {
+  try { return fs.readdirSync(SKILL_SRC).filter(n => fs.existsSync(path.join(SKILL_SRC, n, 'SKILL.md'))); } catch { return []; }
+}
+function parseSkill(txt) { const d = /description:\s*(.+)/.exec(txt); const n = /name:\s*(.+)/.exec(txt); return { name: n && n[1].trim(), description: d && d[1].trim() }; }
+ipcMain.handle('skills:list', () => {
+  const st = loadSettings(); const off = new Set(st.skillsOff || []);
+  const bundled = bundledSkills().map(n => ({ ...parseSkill(fs.readFileSync(path.join(SKILL_SRC, n, 'SKILL.md'), 'utf8')), id: n, bundled: true, on: !off.has(n) }));
+  let custom = [];
+  try { custom = fs.readdirSync(SKILL_DST).filter(n => !bundled.find(b => b.id === n) && fs.existsSync(path.join(SKILL_DST, n, 'SKILL.md')))
+    .map(n => ({ ...parseSkill(fs.readFileSync(path.join(SKILL_DST, n, 'SKILL.md'), 'utf8')), id: n, bundled: false, on: true })); } catch {}
+  return [...bundled, ...custom];
+});
+function syncSkills() {
+  const off = new Set(loadSettings().skillsOff || []);
+  fs.mkdirSync(SKILL_DST, { recursive: true });
+  for (const n of bundledSkills()) {
+    const dst = path.join(SKILL_DST, n);
+    if (off.has(n)) fs.rmSync(dst, { recursive: true, force: true });
+    else { fs.mkdirSync(dst, { recursive: true }); fs.copyFileSync(path.join(SKILL_SRC, n, 'SKILL.md'), path.join(dst, 'SKILL.md')); }
+  }
+}
+ipcMain.handle('skills:toggle', (_e, id, on) => {
+  const s = loadSettings(); const off = new Set(s.skillsOff || []);
+  if (bundledSkills().includes(id)) { on ? off.delete(id) : off.add(id); s.skillsOff = [...off]; saveSettings(s); syncSkills(); }
+  else if (!on) fs.rmSync(path.join(SKILL_DST, id), { recursive: true, force: true });
+  return true;
+});
+ipcMain.handle('skills:add', (_e, { name, description, body }) => {
+  const id = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (!id) return { error: 'Give the skill a name.' };
+  const dir = path.join(SKILL_DST, id); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${id}\ndescription: ${String(description || 'Use when relevant.').replace(/\n/g, ' ')}\n---\n\n${body || ''}\n`);
+  return { id };
+});
+// ---------- Projects ----------
+ipcMain.handle('projects:list', async () => {
+  try {
+    const names = await fsp.readdir(PROJECTS);
+    const out = [];
+    for (const n of names) {
+      const p = path.join(PROJECTS, n); const st = await fsp.stat(p).catch(() => null);
+      if (!st || !st.isDirectory()) continue;
+      out.push({ name: n, path: p, modified: st.mtimeMs, preview: fs.existsSync(path.join(p, 'index.html')) });
+    }
+    return out.sort((a, b) => b.modified - a.modified);
+  } catch { return []; }
+});
+ipcMain.handle('projects:trash', (_e, p) => p.startsWith(PROJECTS) ? shell.trashItem(p).then(() => true) : false);
+
 // ---------- files ----------
 ipcMain.handle('openFolder', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
@@ -184,14 +236,15 @@ ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins, mode, userNa
   const mcpTools = (await mcpList()).map(m => 'mcp__' + m.name).join(' ');
   const sys = 'You are Nova, the build engine inside the Nova Code app. Build what the user asks as files in the current folder. ' +
     'For websites and small apps, always create a runnable index.html at the folder root (plain HTML/CSS/JS unless asked otherwise) so the live preview can show it. Keep replies short, warm and human — you are a friendly, curious builder. Files the user uploads are in ./uploads; use them. ' +
+    'Use your installed skills (nova-*) whenever they apply — e.g. nova-frontend-design for every UI. ' +
     'If the user gives a figma.com link and Figma tools (mcp__figma__*) are available, call get_design_context (and get_screenshot) for that node first, then build it to match the design closely: same layout, spacing, fonts, colors and images — as a live, working project.' + (plugins ? '\n\nACTIVE PLUGINS:\n' + plugins : '');
   const sysFull = sys + (userName ? `\nThe user's name is ${userName}.` : '') + (chat
     ? '\n\nMODE: CHAT / PLAN. Do NOT create, edit or delete any files and do not run commands. Talk with the user like a thoughtful product partner: ask clarifying questions when useful, suggest ideas, and when ready write a clear numbered build plan (pages, features, design, files). End by asking if they want to build it.'
     : '\n\nMODE: BUILD. If an earlier plan was agreed in this conversation, follow it.');
   const cmd = 'claude -p "$NOVA_MSG" --output-format stream-json --verbose ' + (chat
-    ? `--disallowedTools "Write Edit MultiEdit NotebookEdit Bash" --allowedTools "Read Glob Grep WebFetch WebSearch ${mcpTools}" `
+    ? `--disallowedTools "Write Edit MultiEdit NotebookEdit Bash" --allowedTools "Skill Read Glob Grep WebFetch WebSearch ${mcpTools}" `
     : '--permission-mode acceptEdits ') + (chat ? '' :
-    `--allowedTools "Read Write Edit Glob Grep WebFetch WebSearch Bash(npm:*) Bash(npx:*) Bash(mkdir:*) Bash(ls:*) Bash(node:*) Bash(cp:*) Bash(mv:*) ${mcpTools}" `) +
+    `--allowedTools "Skill Read Write Edit Glob Grep WebFetch WebSearch Bash(npm:*) Bash(npx:*) Bash(mkdir:*) Bash(ls:*) Bash(node:*) Bash(cp:*) Bash(mv:*) ${mcpTools}" `) +
     (st.model ? `--model ${st.model} ` : '') +
     '--append-system-prompt "$NOVA_SYS"' + (resume ? ' --continue' : '');
   agent = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOVA_MSG: message, NOVA_SYS: sysFull, ...(key ? { ANTHROPIC_API_KEY: key } : {}) } });
@@ -213,5 +266,5 @@ ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins, mode, userNa
   });
 });
 
-app.whenReady().then(() => { buildMenu(); createWindow(); });
+app.whenReady().then(() => { try { syncSkills(); } catch {} buildMenu(); createWindow(); });
 app.on('window-all-closed', () => { stopAgent(); app.quit(); });
