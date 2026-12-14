@@ -161,7 +161,7 @@ N.on('agent:event', (ev) => {
 N.on('agent:done', ({ missing, stopped, code, err }) => {
   S.busy = false; $('#b-send').disabled = false; $('#b-stop').classList.add('hidden');
   hideTyping();
-  if (missing) say( 'Nova needs its engine (Claude Code). In Terminal run:\n\nnpm install -g @anthropic-ai/claude-code\nclaude\n\nLog in once, then come back and try again.'); 
+  if (missing) say( 'The ChatGPT engine isn\'t installed yet. Open ⚙ Settings → Engine and click Sign in — Nova installs it for you.'); 
   if (missing) $('#heart').classList.remove('alive');
   else if (stopped) add('step err', '■ stopped');
   else if (code && err && !/not logged in|\/login/i.test(err)) add('step err', err.trim().split('\n').slice(-3).join('\n'));
@@ -208,7 +208,7 @@ function showTyping() { hideTyping(); typingEl = document.createElement('div'); 
 function hideTyping() { typingEl?.remove(); typingEl = null; }
 // type text out like a human
 const queue = []; let typingNow = false;
-// Light Markdown, rendered the way Claude's replies read: paragraphs, **bold**, *italics*, `code`, lists, headings, code blocks
+// Light Markdown for Nova's replies: paragraphs, **bold**, *italics*, `code`, lists, headings, code blocks
 function md(src) {
   const e = (t) => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const inline = (t) => e(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
@@ -263,7 +263,7 @@ async function wake() {
   await new Promise(r => setTimeout(r, 200)); face.classList.add('blink'); await new Promise(r => setTimeout(r, 120)); face.classList.remove('blink');
   S.awake = true; mood('happy'); setTimeout(() => mood(''), 2000); poke();
   const alive = await N.engineCheck().catch(() => false);
-  $('#heart').classList.toggle('alive', alive); $('#heart').title = alive ? 'Engine connected' : 'Engine not found — install Claude Code';
+  $('#heart').classList.toggle('alive', alive); $('#heart').title = alive ? 'Engine connected' : 'Engine not ready — open Settings → Engine';
   setState(alive ? 'awake · listening' : 'awake · engine not connected');
   const g = $('#greet'), sub = $('#greet-sub');
   const first = (S.user?.name || '').split(' ')[0];
@@ -374,12 +374,6 @@ $('#prompt').addEventListener('input', () => {
 setTimeout(figmaRefresh, 4000);
 
 // ================= Settings: account, AI model, MCP =================
-const MODELS = [
-  { id: 'opus', name: 'Claude Opus', desc: 'Most capable — best for big apps and hard problems' },
-  { id: 'sonnet', name: 'Claude Sonnet', desc: 'Fast and smart — great default for most builds' },
-  { id: 'haiku', name: 'Claude Haiku', desc: 'Fastest and lightest — quick edits and small pages' },
-  { id: '', name: 'Engine default', desc: 'Let Claude Code pick its default model' }
-];
 const MCP_PRESETS = [
   { name: 'figma', ico: '◐', title: 'Figma', desc: 'Read your Figma designs and build them', type: 'http', target: 'https://mcp.figma.com/mcp', auth: true },
   { name: 'playwright', ico: '◎', title: 'Browser (Playwright)', desc: 'Nova can open, click and test pages in a real browser', type: 'stdio', target: 'npx -y @playwright/mcp@latest' },
@@ -392,7 +386,7 @@ function openSettings(tab = 'acct') {
   $('#settings').classList.remove('hidden');
   document.querySelectorAll('.stabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   document.querySelectorAll('.spane').forEach(p => p.classList.toggle('hidden', p.id !== 't-' + tab));
-  if (tab === 'acct') refreshAccount(); if (tab === 'model') renderModels(); if (tab === 'mcp') renderMcp();
+  if (tab === 'acct') refreshAccount(); if (tab === 'mcp') renderMcp();
 }
 $('#b-settings').onclick = () => openSettings();
 $('#st-close').onclick = () => $('#settings').classList.add('hidden');
@@ -412,40 +406,27 @@ async function refreshAccount() {
 }
 async function engineSignIn() {
   const eng = await N.engine();
-  if (eng === 'key') { openSettings('acct'); return; }
   if (eng === 'nova') { openSettings('acct'); const c = await N.novaConfig(); if (c.provider === 'local') novaSetupLocal(); return; }
   $('#acct-status').textContent = 'Signing in…';
-  say(eng === 'chatgpt' ? 'Connecting your ChatGPT account — sign in in the window that opens. No credits are used; it runs on your ChatGPT plan.' : 'Connecting your Claude account — sign in in the window that opens. No credits are used; it runs on your Claude plan.');
-  eng === 'chatgpt' ? N.gptLogin() : N.login();
+  say('Connecting your ChatGPT account — sign in in the window that opens. No credits are used; it runs on your ChatGPT plan.');
+  N.gptLogin();
 }
 $('#acct-login').onclick = engineSignIn;
 async function paintEngine() {
   const eng = await N.engine();
   document.querySelectorAll('#st-eng button').forEach(b => b.classList.toggle('on', b.dataset.e === eng));
-  $('#acct-login').classList.toggle('hidden', eng === 'key' || eng === 'nova');
-  document.querySelectorAll('#t-acct .card.col:not(#nova-set)').forEach(c => c.classList.toggle('hidden', eng !== 'key'));
+  $('#acct-login').classList.toggle('hidden', eng === 'nova');
   $('#nova-set').classList.toggle('hidden', eng !== 'nova'); if (eng === 'nova') paintNova();
   const pill0 = $('#model-pill'); if (pill0 && eng === 'nova') { const c = await N.novaConfig(); pill0.textContent = '✦ Nova · ' + c.model.split(':')[0]; }
   const pill = $('#model-pill'); if (pill && eng === 'chatgpt') pill.textContent = '◈ ChatGPT';
 }
 document.querySelectorAll('#st-eng button').forEach(b => b.onclick = async () => { await N.setEngine(b.dataset.e); await paintEngine(); const st = await refreshAccount(); if (!st.ok && b.dataset.e !== 'key') engineSignIn(); });
 $('#acct-check').onclick = refreshAccount;
-$('#acct-save').onclick = async () => { const k = $('#acct-key').value.trim(); if (!k) return; await N.setKey(k); $('#acct-key').value = ''; refreshAccount(); };
-$('#acct-clear').onclick = async () => { await N.setKey(''); refreshAccount(); };
 addEventListener('focus', () => { if (S.waitLogin) { S.waitLogin = false; refreshAccount().then(st => st.ok && say('You\'re signed in. I\'m fully awake now — what are we building?')); } });
 
 // model
-async function renderModels() {
-  const cur = (await N.settings()).model; const box = $('#models'); box.innerHTML = '';
-  MODELS.forEach(m => {
-    const d = document.createElement('div'); d.className = 'model' + (m.id === cur ? ' on' : '');
-    d.innerHTML = '<span class="dot"></span><div class="tx"><b></b><small></small></div>';
-    d.querySelector('b').textContent = m.name; d.querySelector('small').textContent = m.desc;
-    d.onclick = async () => { await N.setModel(m.id); renderModels(); updateModelPill(); };
-    box.appendChild(d);
-  });
-}
-async function updateModelPill() { const id = (await N.settings()).model; $('#model-pill').textContent = '◈ ' + (MODELS.find(m => m.id === id)?.name.replace('Claude ', '') || 'Default'); }
+async function renderModels() {}
+async function updateModelPill() { if (typeof paintEngine === 'function') paintEngine(); }
 
 // mcp
 async function renderMcp() {
@@ -533,15 +514,14 @@ function setAuthMode(m) {
   $('#a-err').textContent = ''; (m === 'up' ? $('#a-name') : $('#a-email')).focus();
 }
 document.querySelectorAll('.auth-tabs button').forEach(b => b.onclick = () => setAuthMode(b.dataset.a));
-S.authEngine = localStorage.getItem('nova:engine') || 'nova';
+S.authEngine = localStorage.getItem('nova:engine') === 'chatgpt' ? 'chatgpt' : 'nova';
 function pickAuthEngine(e) {
   S.authEngine = e; localStorage.setItem('nova:engine', e);
   document.querySelectorAll('#a-eng button').forEach(b => b.classList.toggle('on', b.dataset.e === e));
-  showKeyField(e === 'key');
 }
 document.querySelectorAll('#a-eng button').forEach(b => b.onclick = () => pickAuthEngine(b.dataset.e));
-function showKeyField(on) { on = on && S.authEngine === 'key'; $('#a-key-f').classList.toggle('hidden', !on); $('#a-key-note').classList.toggle('hidden', !on); if (on && authMode === 'in') $('#a-key').focus(); }
-$('#a-getkey').onclick = (e) => { e.preventDefault(); N.openSafari('https://console.anthropic.com/settings/keys'); };
+function showKeyField() {}
+
 $('#a-eye').onclick = () => { const p = $('#a-pw'); p.type = p.type === 'password' ? 'text' : 'password'; $('#a-eye').textContent = p.type === 'password' ? 'show' : 'hide'; };
 $('#a-pw').addEventListener('input', () => {
   const v = $('#a-pw').value; let sc = 0;
@@ -552,13 +532,12 @@ $('#a-pw').addEventListener('input', () => {
 function authError(msg) { const e = $('#a-err'); e.textContent = msg; e.classList.remove('shake'); void e.offsetWidth; e.classList.add('shake'); }
 $('#auth-form').onsubmit = async (e) => {
   e.preventDefault(); const go = $('#a-go'); go.disabled = true;
-  const data = { name: $('#a-name').value, email: $('#a-email').value, password: $('#a-pw').value, apiKey: S.authEngine === 'key' ? $('#a-key').value.trim() : '', engine: S.authEngine };
+  const data = { name: $('#a-name').value, email: $('#a-email').value, password: $('#a-pw').value, engine: S.authEngine };
   go.textContent = 'Checking…';
   const r = authMode === 'up' ? await N.register(data) : await N.signIn(data);
   go.disabled = false; setAuthMode(authMode);
-  if (r.needKey) { S.needKey = true; showKeyField(true); }
   if (r.error) return authError(r.error);
-  $('#a-key').value = '';
+
   localStorage.setItem('nova:hasAccount', '1'); enterApp(r.user, authMode === 'up');
 };
 function enterApp(user, isNew) {
@@ -583,11 +562,10 @@ $('#me-out').onclick = async () => { await N.signOut(); location.reload(); };
 N.on('noop', () => {});
 
 N.on('login:status', (t) => { $('#acct-status').textContent = t; });
-N.on('login:approving', () => say('I opened Claude in your browser. Click Authorize there — I\'ll bring you straight back here when it\'s done.'));
 N.on('login:log', (t) => { S.loginLog = t; });
 N.on('login:stuck', (t) => {
   const c = document.createElement('div'); c.className = 'msg nova login-card';
-  c.innerHTML = '<b>The sign-in page didn\'t open</b><small>Here is what the engine said. Send this screen to Claude so it can fix it — or paste an API key in Settings → Engine.</small><pre style="white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11px;background:#000;border:1px solid #333;border-radius:8px;padding:8px"></pre><div class="row2"><button class="pill ghost">Copy text</button><button class="pill">Try again</button></div>';
+  c.innerHTML = '<b>The sign-in page didn\'t open</b><small>Here is what the engine said. Copy it if you need help — or switch to Nova Engine in Settings → Engine.</small><pre style="white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11px;background:#000;border:1px solid #333;border-radius:8px;padding:8px"></pre><div class="row2"><button class="pill ghost">Copy text</button><button class="pill">Try again</button></div>';
   c.querySelector('pre').textContent = (t || S.loginLog || '(nothing printed — is the engine installed?)').trim();
   const [cp, again] = c.querySelectorAll('button');
   cp.onclick = () => { navigator.clipboard.writeText(c.querySelector('pre').textContent); cp.textContent = 'Copied ✓'; };
@@ -636,7 +614,7 @@ async function paintNova() {
     st.textContent = l.running && l.hasModel ? '✓ Ready — the AI runs on this Mac. Free, private, works offline.' : l.running ? 'AI runtime is running — the model still needs downloading.' : 'Not set up yet.';
     $('#nv-setup').classList.toggle('hidden', l.running && l.hasModel); $('#nv-setup').textContent = l.running ? 'Download the model' : 'Set up free AI on this Mac';
   } else {
-    $('#nv-key').placeholder = c.provider === 'openai' ? 'sk-… (platform.openai.com)' : 'sk-ant-… (console.anthropic.com)';
+    $('#nv-key').placeholder = 'sk-… (platform.openai.com)';
     $('#nv-cloud-st').textContent = c.hasKey ? '✓ Key saved — Nova Engine is ready.' : 'Paste a key to use this provider (pay per use).';
   }
 }

@@ -1,15 +1,14 @@
 // Nova Engine — Nova's own AI build engine.
 // An agent loop that runs inside the app: the model plans and calls Nova's own tools
 // (list / read / write / edit files in the project). Works with a free local model on the Mac
-// (Ollama), or with an OpenAI or Anthropic key. Emits the same event shape as the other engines,
+// (Ollama), or with an OpenAI key. Emits the same event shape as the other engines,
 // so the chat, the build steps and the live preview work unchanged.
 const fs = require('fs');
 const path = require('path');
 
 const PROVIDERS = {
   local: { label: 'On this Mac (free)', base: 'http://127.0.0.1:11434/v1', model: 'qwen2.5-coder:7b' },
-  openai: { label: 'OpenAI key', base: 'https://api.openai.com/v1', model: 'gpt-4.1' },
-  anthropic: { label: 'Anthropic key', base: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-5' }
+  openai: { label: 'OpenAI key', base: 'https://api.openai.com/v1', model: 'gpt-4.1' }
 };
 
 const TOOLS = [
@@ -73,32 +72,14 @@ async function callOpenAI(cfg, system, messages) {
       results.forEach(x => messages.push({ role: 'tool', tool_call_id: x.id, content: x.out })); }
   };
 }
-async function callAnthropic(cfg, system, messages) {
-  const r = await fetch(cfg.base + '/messages', {
-    method: 'POST', signal: cfg.signal,
-    headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: cfg.model, max_tokens: 16000, system, messages,
-      tools: TOOLS.map(t => ({ name: t.name, description: t.description, input_schema: t.params })) })
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((j.error && j.error.message) || `HTTP ${r.status}`);
-  const blocks = j.content || [];
-  return {
-    text: blocks.filter(b => b.type === 'text').map(b => b.text).join('\n'),
-    calls: blocks.filter(b => b.type === 'tool_use').map(b => ({ id: b.id, name: b.name, args: b.input || {} })),
-    push: (results) => { messages.push({ role: 'assistant', content: blocks });
-      if (results.length) messages.push({ role: 'user', content: results.map(x => ({ type: 'tool_result', tool_use_id: x.id, content: x.out })) }); }
-  };
-}
-
-// run one user turn; returns { stop() } — emit(event) gets Claude-shaped events, done(info) at the end
+// run one user turn; returns { stop() } — emit(event) gets Nova events, done(info) at the end
 function run({ cwd, message, system, chat, cfg, resume, emit, done }) {
   const ctrl = new AbortController(); cfg = { ...cfg, signal: ctrl.signal };
   const key = cwd + '|' + cfg.provider;
   if (!resume || !histories.has(key)) histories.set(key, []);
   const messages = histories.get(key);
   messages.push({ role: 'user', content: message });
-  const call = cfg.provider === 'anthropic' ? callAnthropic : callOpenAI;
+  const call = callOpenAI;
   emit({ type: 'system', subtype: 'init' });
   (async () => {
     try {

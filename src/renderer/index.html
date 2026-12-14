@@ -22,12 +22,8 @@
       <div class="eng-pick" id="a-eng">
         <span class="eng-l">Power Nova with</span>
         <button type="button" data-e="nova" class="on"><b>✦ Nova Engine</b><small>Nova's own AI · free on your Mac</small></button>
-        <button type="button" data-e="claude"><b>Claude plan</b><small>Pro / Max · no credits</small></button>
         <button type="button" data-e="chatgpt"><b>ChatGPT plan</b><small>Plus / Pro · no credits</small></button>
-        <button type="button" data-e="key"><b>API key</b><small>pay per use</small></button>
       </div>
-      <label class="f key-f" id="a-key-f"><span>Anthropic API key <a id="a-getkey">Get one ↗</a></span><input id="a-key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-      <small class="key-note" id="a-key-note">Powers Nova's AI. Saved encrypted in your Mac Keychain — you only enter it once.</small>
       <div class="pw-meter up-only hidden"><i></i><i></i><i></i><i></i><em id="pw-label"></em></div>
       <div id="a-err"></div>
       <button type="submit" class="auth-go" id="a-go">Sign in</button>
@@ -173,7 +169,7 @@
 </div></div>
 <div id="settings" class="hidden"><div class="pbox sbox">
   <div class="vhead"><span>⚙ SETTINGS</span><button id="st-close">✕</button></div>
-  <div class="stabs"><button data-t="me">Profile</button><button data-t="acct" class="on">Engine</button><button data-t="model">AI Model</button></div>
+  <div class="stabs"><button data-t="me">Profile</button><button data-t="acct" class="on">Engine</button></div>
   <div class="spane hidden" id="t-me">
     <div class="card"><div class="avatar" id="me-av">N</div><div class="tx"><b id="me-name"></b><small id="me-email"></small><small id="me-since"></small></div><button class="pill ghost" id="me-out">Sign out</button></div>
   </div>
@@ -181,13 +177,11 @@
     <div class="card"><div class="tx"><b>AI engine</b><small id="acct-status">checking…</small></div><button class="pill" id="acct-login">Sign in</button></div>
     <div class="eng-pick set" id="st-eng">
       <button type="button" data-e="nova"><b>✦ Nova Engine</b><small>Nova's own AI · free on your Mac</small></button>
-      <button type="button" data-e="claude"><b>Claude plan</b><small>Pro / Max · no credits</small></button>
       <button type="button" data-e="chatgpt"><b>ChatGPT plan</b><small>Plus / Pro · no credits</small></button>
-      <button type="button" data-e="key"><b>API key</b><small>pay per use</small></button>
     </div>
     <div id="nova-set" class="card col hidden">
       <b>✦ Nova Engine</b><small>Nova's own build engine. Choose where its AI brain runs:</small>
-      <div class="itabs" id="nv-prov"><button data-p="local">On this Mac · free</button><button data-p="openai">OpenAI key</button><button data-p="anthropic">Anthropic key</button></div>
+      <div class="itabs" id="nv-prov"><button data-p="local">On this Mac · free</button><button data-p="openai">OpenAI key</button></div>
       <div class="row2"><input id="nv-model" placeholder="model"><button class="pill ghost" id="nv-model-save">Save</button></div>
       <div id="nv-local"><small id="nv-local-st">checking…</small>
         <div class="nv-bar hidden" id="nv-bar"><i></i></div>
@@ -195,11 +189,8 @@
         <small class="note">One-time download (~4.7 GB). After that Nova builds offline, with no credits and no account.</small></div>
       <div id="nv-cloud" class="hidden"><div class="row2"><input id="nv-key" type="password" placeholder="API key"><button class="pill" id="nv-key-save">Save key</button></div><small class="note" id="nv-cloud-st"></small></div>
     </div>
-    <div class="card col"><small>Your Anthropic API key — connected to your Nova account. Change it here any time. It is encrypted with your Mac Keychain and never leaves this Mac except to talk to the model.</small>
-      <div class="row2"><input id="acct-key" type="password" placeholder="sk-ant-…"><button class="pill" id="acct-save">Save key</button><button class="pill ghost" id="acct-clear">Remove</button></div></div>
     <button class="pill ghost" id="acct-check">↻ Check again</button>
   </div>
-  <div class="spane hidden" id="t-model"><div id="models"></div><small class="note">Nova uses the chosen model for every build. Opus is the most capable, Haiku the fastest.</small></div>
   <div class="spane hidden" id="t-mcp">
     <div class="sub">CONNECTED</div><div id="mcp-list"></div>
     <div class="sub">ONE-CLICK ADD</div><div id="mcp-presets"></div>

@@ -55,8 +55,10 @@
         if (state === 'on') { b.textContent = '…'; await N.mcpRemove(a.name); return renderApps(); }
         if (state === 'wait') { await N.mcpAuthCancel(); pending = null; return renderApps(); }
         b.textContent = 'Connecting…'; b.disabled = true;
-        if (state === 'off' || state === 'err') { if (state === 'err') await N.mcpRemove(a.name); const r = await N.mcpAdd(a); if (!r.ok) { b.textContent = 'Failed'; return; } }
-        if (a.auth) { pending = a.name; await N.mcpAuth(a.name); }
+        let started = false;
+        if (state === 'off' || state === 'err') { if (state === 'err') await N.mcpRemove(a.name); const r = await N.mcpAdd(a); if (!r.ok) { b.textContent = 'Failed'; return; } started = r.waiting; }
+        if (started) pending = a.name;                      // adding already opened the sign-in
+        else if (a.auth && state !== 'off') { pending = a.name; await N.mcpAuth(a.name); }
         else say(`${a.title} is connected. I'll use it whenever it helps.`);
         renderApps();
       };
@@ -74,7 +76,7 @@
       if (e.log) setTimeout(async () => {
         const txt = await N.mcpLog(e.log);
         const c = document.createElement('div'); c.className = 'msg nova login-card';
-        c.innerHTML = '<b>Connection details</b><small>Copy this and send it to Claude so it can fix the connection.</small><pre style="white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11px;background:#000;border:1px solid #333;border-radius:8px;padding:8px"></pre><div class="row2"><button class="pill">Copy details</button></div>';
+        c.innerHTML = '<b>Connection details</b><small>Copy this if you need help with the connection.</small><pre style="white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11px;background:#000;border:1px solid #333;border-radius:8px;padding:8px"></pre><div class="row2"><button class="pill">Copy details</button></div>';
         c.querySelector('pre').textContent = txt.trim().slice(-2500);
         const b = c.querySelector('button'); b.onclick = () => { navigator.clipboard.writeText(txt); b.textContent = 'Copied ✓'; };
         if (document.querySelector('#v-integ.on')) $('#apps').before(c); else { $('#chat').appendChild(c); $('#chat').scrollTop = 1e9; }
