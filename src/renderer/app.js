@@ -1,7 +1,7 @@
 /* global monaco, require */
 const N = window.nova;
 const $ = (s) => document.querySelector(s);
-const S = { root: null, open: new Set(), busy: false, known: new Set(), pending: [] };
+const S = { root: null, open: new Set(), busy: false, known: new Set(), pending: [], mode: localStorage.getItem('nova:mode') || 'build', user: null };
 const base = (p) => p.replace(/\/+$/, '').split('/').pop();
 const view = $('#view');
 
@@ -136,9 +136,11 @@ async function send(text) {
   }
   $('#prompt').value = ''; showTyping();
   S.busy = true; $('#b-send').disabled = true; $('#b-stop').classList.remove('hidden');
-  $('#engine-file').textContent = 'thinking…'; engine(true);
+  $('#engine-file').textContent = 'thinking…';
+  S.runMode = S.mode;
+  if (S.mode === 'chat') { mood('busy'); setState('thinking with you…'); } else engine(true);
   const key = 'nova:conv:' + S.root;
-  N.run({ cwd: S.root, message: text, resume: !!localStorage.getItem(key), plugins: pluginText() });
+  N.run({ cwd: S.root, message: text, resume: !!localStorage.getItem(key), plugins: pluginText(), mode: S.mode, userName: S.user?.name });
   localStorage.setItem(key, '1');
 }
 N.on('agent:event', (ev) => {
@@ -163,7 +165,8 @@ N.on('agent:done', ({ missing, stopped, code, err }) => {
   if (missing) $('#heart').classList.remove('alive');
   else if (stopped) add('step err', '■ stopped');
   else if (code && err && !/not logged in|\/login/i.test(err)) add('step err', err.trim().split('\n').slice(-3).join('\n'));
-  engine(false); renderTree(); setTimeout(loadPreview, 300);
+  if (S.runMode === 'chat') { mood('happy'); setTimeout(() => mood(''), 2000); setState('awake · listening'); if (!stopped && !missing) offerBuild(); } else engine(false);
+  renderTree(); setTimeout(loadPreview, 300);
 });
 N.on('fs:changed', () => { renderTree(); if (!S.busy) loadPreview(); else clearTimeout(S.t), S.t = setTimeout(loadPreview, 1200); });
 
@@ -209,7 +212,7 @@ function say(text) { queue.push(text); if (!typingNow) pump(); }
 async function pump() {
   typingNow = true;
   while (queue.length) {
-    const text = queue.shift(); const el = add('msg nova caret', '');
+    const text = queue.shift(); const el = add('msg nova caret' + (S.busy && S.runMode === 'chat' ? ' planning' : ''), '');
     const words = text.split(/(\s+)/);
     for (const w of words) { el.textContent += w; chat.scrollTop = chat.scrollHeight; await new Promise(r => setTimeout(r, Math.min(70, 12 + w.length * 6) * (/[.!?]$/.test(w) ? 4 : 1))); }
     el.classList.remove('caret');
@@ -235,7 +238,7 @@ function poke() {
 }
 addEventListener('keydown', poke);
 // the wake-up moment
-(async function wake() {
+async function wake() {
   const h = new Date().getHours(); const tod = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
   await new Promise(r => setTimeout(r, 900));
   setState('stretching…'); face.classList.remove('asleep'); face.classList.add('blink');
@@ -246,8 +249,9 @@ addEventListener('keydown', poke);
   $('#heart').classList.toggle('alive', alive); $('#heart').title = alive ? 'Engine connected' : 'Engine not found — install Claude Code';
   setState(alive ? 'awake · listening' : 'awake · engine not connected');
   const g = $('#greet'), sub = $('#greet-sub');
-  if (g) { await typeInto(g, `…mm. ${tod}. I'm Nova.`); if (sub) await typeInto(sub, 'I\'m awake and ready. Tell me what to build — drop in images or files and I\'ll use them.', 14); }
-})();
+  const first = (S.user?.name || '').split(' ')[0];
+  if (g) { await typeInto(g, first ? `…mm. ${tod}, ${first}. I'm Nova.` : `…mm. ${tod}. I'm Nova.`); if (sub) await typeInto(sub, 'Chat with me to plan an idea, or switch to Build and I\'ll make it. Drop in images or files anytime.', 14); }
+}
 
 // ================= uploads =================
 function renderChips() {
@@ -456,4 +460,74 @@ N.on('agent:done', ({ login }) => {
   chat.appendChild(c); chat.scrollTop = chat.scrollHeight;
 });
 updateModelPill();
-setTimeout(() => refreshAccount().then(st => { if (!st.ok) say('One thing before we start: I\'m not signed in yet. Click ⚙ → Account → "Sign in with Claude" (or paste an API key), and I\'ll be fully awake.'); }), 6500);
+setTimeout(async () => { while (!S.user) await new Promise(r => setTimeout(r, 500)); await new Promise(r => setTimeout(r, 6000)); refreshAccount().then(st => { if (!st.ok) say('One thing before we start: I\'m not signed in yet. Click ⚙ → Account → "Sign in with Claude" (or paste an API key), and I\'ll be fully awake.'); }); }, 0);
+
+
+// ================= Chat ⇄ Build =================
+function setMode(m) {
+  S.mode = m; localStorage.setItem('nova:mode', m);
+  $('#mode-ico').textContent = m === 'chat' ? '💬' : '⚒'; $('#mode-name').textContent = m === 'chat' ? 'Chat' : 'Build';
+  $('#mode-btn').classList.toggle('chat', m === 'chat');
+  document.querySelectorAll('#mode-menu button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  $('#composer').classList.toggle('chat', m === 'chat');
+  $('#prompt').placeholder = m === 'chat' ? 'Chat with Nova — plan an idea, ask anything…' : 'Tell Nova what to build…';
+}
+$('#mode-btn').onclick = (e) => { e.stopPropagation(); $('#mode-menu').classList.toggle('hidden'); };
+document.querySelectorAll('#mode-menu button').forEach(b => b.onclick = () => { setMode(b.dataset.m); $('#mode-menu').classList.add('hidden'); $('#prompt').focus(); });
+addEventListener('click', (e) => { if (!e.target.closest('.modepick')) $('#mode-menu').classList.add('hidden'); });
+$('#prompt').addEventListener('keydown', (e) => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); setMode(S.mode === 'chat' ? 'build' : 'chat'); } });
+function offerBuild() {
+  document.querySelectorAll('.plan-go').forEach(x => x.remove());
+  const wait = setInterval(() => { if (typingNow) return; clearInterval(wait);
+    const b = document.createElement('button'); b.className = 'plan-go'; b.textContent = '⚒ Build this plan';
+    b.onclick = () => { b.remove(); setMode('build'); send('Great — build the plan we just discussed.'); };
+    chat.appendChild(b); chat.scrollTop = chat.scrollHeight; }, 200);
+}
+
+// ================= Sign in / Register =================
+let authMode = 'in';
+function setAuthMode(m) {
+  authMode = m; document.querySelectorAll('.auth-tabs button').forEach(b => b.classList.toggle('on', b.dataset.a === m));
+  $('.auth-tabs').classList.toggle('up', m === 'up');
+  document.querySelectorAll('.up-only').forEach(e => e.classList.toggle('hidden', m !== 'up'));
+  $('#a-go').textContent = m === 'up' ? 'Create account' : 'Sign in';
+  $('#auth-sub').textContent = m === 'up' ? 'Create your Nova account — it takes 10 seconds.' : 'Welcome back. Sign in to start building.';
+  $('#a-pw').autocomplete = m === 'up' ? 'new-password' : 'current-password';
+  $('#a-err').textContent = ''; (m === 'up' ? $('#a-name') : $('#a-email')).focus();
+}
+document.querySelectorAll('.auth-tabs button').forEach(b => b.onclick = () => setAuthMode(b.dataset.a));
+$('#a-eye').onclick = () => { const p = $('#a-pw'); p.type = p.type === 'password' ? 'text' : 'password'; $('#a-eye').textContent = p.type === 'password' ? 'show' : 'hide'; };
+$('#a-pw').addEventListener('input', () => {
+  const v = $('#a-pw').value; let sc = 0;
+  if (v.length >= 8) sc++; if (/[A-Z]/.test(v) && /[a-z]/.test(v)) sc++; if (/\d/.test(v)) sc++; if (/[^\w]/.test(v) || v.length >= 14) sc++;
+  document.querySelectorAll('.pw-meter i').forEach((i, n) => i.classList.toggle('on', n < sc));
+  $('#pw-label').textContent = v ? ['too short', 'weak', 'okay', 'good', 'strong'][sc] : '';
+});
+function authError(msg) { const e = $('#a-err'); e.textContent = msg; e.classList.remove('shake'); void e.offsetWidth; e.classList.add('shake'); }
+$('#auth-form').onsubmit = async (e) => {
+  e.preventDefault(); const go = $('#a-go'); go.disabled = true;
+  const data = { name: $('#a-name').value, email: $('#a-email').value, password: $('#a-pw').value };
+  const r = authMode === 'up' ? await N.register(data) : await N.signIn(data);
+  go.disabled = false;
+  if (r.error) return authError(r.error);
+  localStorage.setItem('nova:hasAccount', '1'); enterApp(r.user, authMode === 'up');
+};
+function enterApp(user, isNew) {
+  S.user = user; $('#a-pw').value = '';
+  $('#auth').classList.add('gone'); setTimeout(() => $('#auth').classList.add('hidden'), 650);
+  fillProfile(); setMode(S.mode); wake();
+  if (isNew) setTimeout(() => say(`Welcome to Nova Code, ${user.name.split(' ')[0]}! Try 💬 Chat to plan an idea together, then hit ⚒ Build this plan.`), 5500);
+}
+function fillProfile() {
+  if (!S.user) return;
+  $('#me-av').textContent = S.user.name.trim()[0]?.toUpperCase() || 'N';
+  $('#me-name').textContent = S.user.name; $('#me-email').textContent = S.user.email;
+  $('#me-since').textContent = 'Member since ' + new Date(S.user.created).toLocaleDateString();
+}
+$('#me-out').onclick = async () => { await N.signOut(); location.reload(); };
+(async () => {
+  const u = await N.session();
+  if (u) { $('#auth').classList.add('hidden'); enterApp(u, false); }
+  else setAuthMode(localStorage.getItem('nova:hasAccount') ? 'in' : 'up');
+})();
+N.on('noop', () => {});

@@ -27,5 +27,9 @@ contextBridge.exposeInMainWorld('nova', {
   mcpAdd: (o) => ipcRenderer.invoke('mcp:add', o),
   mcpRemove: (n) => ipcRenderer.invoke('mcp:remove', n),
   mcpAuth: () => ipcRenderer.invoke('mcp:auth'),
+  session: () => ipcRenderer.invoke('auth:session'),
+  register: (o) => ipcRenderer.invoke('auth:register', o),
+  signIn: (o) => ipcRenderer.invoke('auth:login', o),
+  signOut: () => ipcRenderer.invoke('auth:logout'),
   on
 });

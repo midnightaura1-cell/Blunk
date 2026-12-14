@@ -226,3 +226,59 @@ webview{position:absolute;inset:0;width:100%;height:100%;display:flex}
 .login-card{align-self:stretch;border:1px solid #fff;border-radius:14px;padding:14px;background:#050505;display:flex;flex-direction:column;gap:10px;animation:rise .3s}
 .login-card b{font-size:14px}.login-card p{margin:0;color:#aaa;line-height:1.5}
 .login-card .row2 .pill{flex:none}
+/* ===== sign-in / register ===== */
+#auth{position:fixed;inset:0;z-index:50;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .6s,transform .6s}
+#auth.gone{opacity:0;transform:scale(1.04);pointer-events:none}
+.auth-drag{position:absolute;top:0;left:0;right:0;height:40px;-webkit-app-region:drag}
+.auth-glow{position:absolute;width:700px;height:700px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.07),transparent 60%);animation:breathe 6s ease-in-out infinite}
+.auth-box{position:relative;width:380px;text-align:center;animation:rise .6s ease}
+.auth-star{font-size:54px;text-shadow:0 0 40px rgba(255,255,255,.7);animation:spin 18s linear infinite;display:inline-block}
+.auth-box h1{font-weight:200;font-size:15px;letter-spacing:.35em;margin:18px 0 6px}
+.auth-sub{color:#888;margin:0 0 26px;min-height:18px}
+.auth-tabs{position:relative;display:flex;background:#0d0d0d;border:1px solid #222;border-radius:12px;padding:3px;margin-bottom:18px}
+.auth-tabs button{flex:1;position:relative;z-index:1;background:none;border:0;color:#888;padding:9px;font-size:13px;transition:color .3s}
+.auth-tabs button.on{color:#000;font-weight:500}
+.auth-ink{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);background:#fff;border-radius:9px;transition:transform .35s cubic-bezier(.5,0,.2,1)}
+.auth-tabs.up .auth-ink{transform:translateX(100%)}
+.f{position:relative;display:block;text-align:left;margin-bottom:12px}
+.f span{display:block;font-size:11px;letter-spacing:.08em;color:#777;margin:0 0 6px 2px}
+.f input{width:100%;background:#050505;border:1px solid #2a2a2a;border-radius:10px;color:#fff;padding:12px 14px;font:14px -apple-system,sans-serif;outline:none;transition:.2s}
+.f input:focus{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.07)}
+#a-eye{position:absolute;right:10px;bottom:10px;background:none;border:0;color:#666;font-size:11px}
+#a-eye:hover{color:#fff}
+.pw-meter{display:flex;gap:4px;align-items:center;margin:-4px 0 12px}
+.pw-meter i{flex:1;height:3px;border-radius:2px;background:#222;transition:.3s}
+.pw-meter i.on{background:#fff}
+.pw-meter em{font-style:normal;font-size:10px;color:#777;width:56px;text-align:right}
+#a-err{min-height:18px;font-size:12px;color:#fff;margin-bottom:8px}
+#a-err.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+.auth-go{width:100%;background:#fff;color:#000;border:0;border-radius:10px;padding:13px;font-size:14px;font-weight:600;transition:.2s}
+.auth-go:hover{box-shadow:0 0 30px rgba(255,255,255,.35)}
+.auth-go:disabled{opacity:.6}
+.auth-foot{color:#555;font-size:11px;margin-top:20px;line-height:1.5}
+.avatar{width:44px;height:44px;border-radius:50%;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:18px}
+/* ===== chat / build switch ===== */
+.modes{position:relative;display:flex;align-items:center;gap:0;margin-bottom:8px}
+.modes button{position:relative;z-index:1;background:none;border:0;color:#888;padding:6px 14px;font-size:12px;border-radius:8px;transition:color .3s}
+.modes button.on{color:#000;font-weight:500}
+.mode-ink{position:absolute;left:0;top:0;height:100%;width:0;background:#fff;border-radius:8px;transition:transform .35s cubic-bezier(.5,0,.2,1),width .35s}
+.modes em{font-style:normal;font-size:11px;color:#666;margin-left:auto}
+#composer.chat #prompt{border-style:dashed}
+.plan-go{align-self:flex-start;background:#fff;color:#000;border:0;border-radius:18px;padding:8px 16px;font-weight:500;animation:rise .3s}
+.plan-go:hover{box-shadow:0 0 20px rgba(255,255,255,.4)}
+.msg.nova.planning::before{content:"✦ NOVA · PLANNING"}
+/* mode picker next to send (like Claude's mode selector) */
+.modepick{position:relative}
+#mode-btn{display:flex;align-items:center;gap:4px;background:#111;border:1px solid #2a2a2a;border-radius:8px;padding:5px 9px;color:#fff;font-size:12px;transition:.2s}
+#mode-btn:hover{border-color:#fff}
+#mode-btn .car{color:#777;font-size:9px}
+#mode-btn.chat{background:#fff;color:#000;border-color:#fff}#mode-btn.chat .car{color:#555}
+#mode-menu{position:absolute;bottom:calc(100% + 8px);right:0;width:270px;background:#0b0b0b;border:1px solid #333;border-radius:12px;padding:5px;box-shadow:0 10px 40px rgba(0,0,0,.6),0 0 30px rgba(255,255,255,.05);z-index:5;animation:rise .15s}
+#mode-menu button{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;border-radius:8px;padding:9px 10px;text-align:left;color:#fff}
+#mode-menu button:hover{background:#1a1a1a}
+#mode-menu .mi{width:20px;text-align:center}
+#mode-menu .mt{flex:1}#mode-menu b{display:block;font-size:13px;font-weight:500}#mode-menu small{color:#888;font-size:11px}
+#mode-menu .ck{opacity:0}#mode-menu button.on .ck{opacity:1}
+.mfoot{font-size:10px;color:#555;padding:4px 10px 3px;border-top:1px solid #1d1d1d;margin-top:3px}
+#composer .hint{display:none}

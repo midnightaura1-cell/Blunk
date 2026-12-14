@@ -39,6 +39,33 @@ function buildMenu() {
   ]));
 }
 
+// ---------- Nova accounts (stored on this Mac, passwords scrypt-hashed) ----------
+const crypto = require('crypto');
+const USERS = () => path.join(app.getPath('userData'), 'nova-users.json');
+const readUsers = () => { try { return JSON.parse(fs.readFileSync(USERS(), 'utf8')); } catch { return {}; } };
+const writeUsers = (u) => fs.writeFileSync(USERS(), JSON.stringify(u, null, 2), { mode: 0o600 });
+const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString('hex');
+const pub = (u) => u && ({ name: u.name, email: u.email, created: u.created });
+ipcMain.handle('auth:session', () => { const s = loadSettings(); const u = readUsers()[s.session]; return pub(u) || null; });
+ipcMain.handle('auth:register', (_e, { name, email, password }) => {
+  email = String(email || '').trim().toLowerCase(); name = String(name || '').trim();
+  if (!name) return { error: 'Please enter your name.' };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: 'Please enter a valid email.' };
+  if (String(password || '').length < 8) return { error: 'Password must be at least 8 characters.' };
+  const users = readUsers(); if (users[email]) return { error: 'An account with this email already exists — sign in instead.' };
+  const salt = crypto.randomBytes(16).toString('hex');
+  users[email] = { name, email, salt, hash: hashPw(password, salt), created: Date.now() }; writeUsers(users);
+  const s = loadSettings(); s.session = email; saveSettings(s); return { user: pub(users[email]) };
+});
+ipcMain.handle('auth:login', (_e, { email, password }) => {
+  email = String(email || '').trim().toLowerCase(); const u = readUsers()[email];
+  if (!u) return { error: 'No account with that email. Create one first.' };
+  const a = Buffer.from(hashPw(String(password || ''), u.salt), 'hex'), b = Buffer.from(u.hash, 'hex');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { error: 'Wrong password. Try again.' };
+  const s = loadSettings(); s.session = email; saveSettings(s); return { user: pub(u) };
+});
+ipcMain.handle('auth:logout', () => { const s = loadSettings(); delete s.session; saveSettings(s); return true; });
+
 // ---------- files ----------
 ipcMain.handle('openFolder', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
@@ -150,18 +177,24 @@ ipcMain.on('watch', (_e, dir) => {
 // ---------- agent (Claude Code CLI as the engine) ----------
 function stopAgent() { if (agent) { agent.kill('SIGTERM'); agent = null; send('agent:done', { stopped: true }); } }
 ipcMain.on('agent:stop', stopAgent);
-ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins }) => {
+ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins, mode, userName }) => {
+  const chat = mode === 'chat';
   if (agent) return;
   const st = loadSettings(); const key = getApiKey();
   const mcpTools = (await mcpList()).map(m => 'mcp__' + m.name).join(' ');
   const sys = 'You are Nova, the build engine inside the Nova Code app. Build what the user asks as files in the current folder. ' +
     'For websites and small apps, always create a runnable index.html at the folder root (plain HTML/CSS/JS unless asked otherwise) so the live preview can show it. Keep replies short, warm and human — you are a friendly, curious builder. Files the user uploads are in ./uploads; use them. ' +
     'If the user gives a figma.com link and Figma tools (mcp__figma__*) are available, call get_design_context (and get_screenshot) for that node first, then build it to match the design closely: same layout, spacing, fonts, colors and images — as a live, working project.' + (plugins ? '\n\nACTIVE PLUGINS:\n' + plugins : '');
-  const cmd = 'claude -p "$NOVA_MSG" --output-format stream-json --verbose --permission-mode acceptEdits ' +
-    `--allowedTools "Read Write Edit Glob Grep WebFetch WebSearch Bash(npm:*) Bash(npx:*) Bash(mkdir:*) Bash(ls:*) Bash(node:*) Bash(cp:*) Bash(mv:*) ${mcpTools}" ` +
+  const sysFull = sys + (userName ? `\nThe user's name is ${userName}.` : '') + (chat
+    ? '\n\nMODE: CHAT / PLAN. Do NOT create, edit or delete any files and do not run commands. Talk with the user like a thoughtful product partner: ask clarifying questions when useful, suggest ideas, and when ready write a clear numbered build plan (pages, features, design, files). End by asking if they want to build it.'
+    : '\n\nMODE: BUILD. If an earlier plan was agreed in this conversation, follow it.');
+  const cmd = 'claude -p "$NOVA_MSG" --output-format stream-json --verbose ' + (chat
+    ? `--disallowedTools "Write Edit MultiEdit NotebookEdit Bash" --allowedTools "Read Glob Grep WebFetch WebSearch ${mcpTools}" `
+    : '--permission-mode acceptEdits ') + (chat ? '' :
+    `--allowedTools "Read Write Edit Glob Grep WebFetch WebSearch Bash(npm:*) Bash(npx:*) Bash(mkdir:*) Bash(ls:*) Bash(node:*) Bash(cp:*) Bash(mv:*) ${mcpTools}" `) +
     (st.model ? `--model ${st.model} ` : '') +
     '--append-system-prompt "$NOVA_SYS"' + (resume ? ' --continue' : '');
-  agent = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOVA_MSG: message, NOVA_SYS: sys, ...(key ? { ANTHROPIC_API_KEY: key } : {}) } });
+  agent = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOVA_MSG: message, NOVA_SYS: sysFull, ...(key ? { ANTHROPIC_API_KEY: key } : {}) } });
   let buf = '', err = '', out = '';
   agent.stdout.on('data', d => {
     buf += d; out = (out + d).slice(-2000); let i;

@@ -7,6 +7,25 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="auth">
+  <div class="auth-drag"></div>
+  <div class="auth-glow"></div>
+  <div class="auth-box">
+    <div class="auth-star">✦</div>
+    <h1>N O V A &nbsp; C O D E</h1>
+    <p class="auth-sub" id="auth-sub">Sign in to start building.</p>
+    <div class="auth-tabs"><button data-a="in" class="on">Sign in</button><button data-a="up">Create account</button><span class="auth-ink"></span></div>
+    <form id="auth-form" autocomplete="on" novalidate>
+      <label class="f up-only hidden"><span>Name</span><input id="a-name" autocomplete="name" placeholder="Your name"></label>
+      <label class="f"><span>Email</span><input id="a-email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+      <label class="f"><span>Password</span><input id="a-pw" type="password" autocomplete="current-password" placeholder="••••••••"><button type="button" id="a-eye" tabindex="-1">show</button></label>
+      <div class="pw-meter up-only hidden"><i></i><i></i><i></i><i></i><em id="pw-label"></em></div>
+      <div id="a-err"></div>
+      <button type="submit" class="auth-go" id="a-go">Sign in</button>
+    </form>
+    <p class="auth-foot">Your account is stored securely on this Mac. Passwords are encrypted and never leave it.</p>
+  </div>
+</div>
 <header id="titlebar"><span class="brand">✦ &nbsp;N O V A &nbsp; C O D E</span><span id="proj-name"></span></header>
 <div id="app">
   <!-- FILES -->
@@ -44,6 +63,14 @@
         <span id="model-pill" class="mpill" title="AI model — click to change"></span>
         <span id="figma-pill" class="hidden" title="Figma connected">◉ Figma</span>
         <span class="hint">drop or paste files</span>
+        <div class="modepick">
+          <button type="button" id="mode-btn" title="Switch mode (⇧Tab)"><span id="mode-ico">⚒</span> <span id="mode-name">Build</span> <span class="car">▾</span></button>
+          <div id="mode-menu" class="hidden">
+            <button type="button" data-m="chat"><span class="mi">💬</span><span class="mt"><b>Chat</b><small>Plan and talk it through — no files change</small></span><span class="ck">✓</span></button>
+            <button type="button" data-m="build"><span class="mi">⚒</span><span class="mt"><b>Build</b><small>Nova writes files and builds live</small></span><span class="ck">✓</span></button>
+            <div class="mfoot">⇧Tab to switch</div>
+          </div>
+        </div>
         <button type="button" id="b-stop" class="pill ghost hidden">■ Stop</button>
         <button type="submit" id="b-send" class="send">➤</button></div>
     </form>
@@ -84,7 +111,10 @@
 
 <div id="settings" class="hidden"><div class="pbox sbox">
   <div class="vhead"><span>⚙ SETTINGS</span><button id="st-close">✕</button></div>
-  <div class="stabs"><button data-t="acct" class="on">Account</button><button data-t="model">AI Model</button><button data-t="mcp">MCP Servers</button></div>
+  <div class="stabs"><button data-t="me">Profile</button><button data-t="acct" class="on">Engine</button><button data-t="model">AI Model</button><button data-t="mcp">MCP Servers</button></div>
+  <div class="spane hidden" id="t-me">
+    <div class="card"><div class="avatar" id="me-av">N</div><div class="tx"><b id="me-name"></b><small id="me-email"></small><small id="me-since"></small></div><button class="pill ghost" id="me-out">Sign out</button></div>
+  </div>
   <div class="spane" id="t-acct">
     <div class="card"><div class="tx"><b>Engine sign-in</b><small id="acct-status">checking…</small></div><button class="pill" id="acct-login">Sign in with Claude</button></div>
     <div class="or">or use an API key</div>
