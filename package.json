@@ -1,7 +1,7 @@
 {
   "name": "nova-code",
   "productName": "Nova Code",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "description": "Nova Code \u2014 a black and white AI app builder for macOS.",
   "main": "src/main.js",
   "scripts": {

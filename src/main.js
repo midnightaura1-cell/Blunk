@@ -57,32 +57,43 @@ async function checkKey(key) {
   } catch { /* offline: accept, it will be checked on first build */ }
   return { key };
 }
-function startSession(u) { const s = loadSettings(); s.session = u.email; s.key = u.key; saveSettings(s); return { user: pub(u) }; }
-ipcMain.handle('auth:session', () => { const s = loadSettings(); const u = readUsers()[s.session]; return u && u.key && s.key ? pub(u) : null; });
-ipcMain.handle('auth:register', async (_e, { name, email, password, apiKey }) => {
+function startSession(u) { const s = loadSettings(); s.session = u.email; s.engine = u.engine || 'key'; if (u.key) s.key = u.key; else delete s.key; saveSettings(s); return { user: pub(u), engine: s.engine }; }
+ipcMain.handle('auth:session', () => { const s = loadSettings(); const u = readUsers()[s.session]; if (!u) return null; const eng = u.engine || 'key'; if (eng === 'key' && !(u.key && s.key)) return null; return pub(u); });
+ipcMain.handle('auth:register', async (_e, { name, email, password, apiKey, engine }) => {
+  engine = ['key', 'claude', 'chatgpt'].includes(engine) ? engine : 'key';
   email = String(email || '').trim().toLowerCase(); name = String(name || '').trim();
   if (!name) return { error: 'Please enter your name.' };
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: 'Please enter a valid email.' };
   if (String(password || '').length < 8) return { error: 'Password must be at least 8 characters.' };
   if (readUsers()[email]) return { error: 'An account with this email already exists — sign in instead.' };
-  const k = await checkKey(apiKey); if (k.error) return { error: k.error, field: 'key' };
+  let key;
+  if (engine === 'key') { const k = await checkKey(apiKey); if (k.error) return { error: k.error, field: 'key' }; key = encKey(k.key); }
   const users = readUsers(); const salt = crypto.randomBytes(16).toString('hex');
-  users[email] = { name, email, salt, hash: hashPw(password, salt), created: Date.now(), key: encKey(k.key) }; writeUsers(users);
+  users[email] = { name, email, salt, hash: hashPw(password, salt), created: Date.now(), engine, ...(key ? { key } : {}) }; writeUsers(users);
   return startSession(users[email]);
 });
-ipcMain.handle('auth:login', async (_e, { email, password, apiKey }) => {
+ipcMain.handle('auth:login', async (_e, { email, password, apiKey, engine }) => {
   email = String(email || '').trim().toLowerCase(); const users = readUsers(); const u = users[email];
   if (!u) return { error: 'No account with that email. Create one first.' };
   const a = Buffer.from(hashPw(String(password || ''), u.salt), 'hex'), b = Buffer.from(u.hash, 'hex');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { error: 'Wrong password. Try again.' };
-  if (apiKey || !u.key) {
+  if (engine && ['claude', 'chatgpt'].includes(engine)) { u.engine = engine; writeUsers(users); }
+  else if (engine === 'key') { u.engine = 'key'; }
+  if ((u.engine || 'key') === 'key' && (apiKey || !u.key)) {
     if (!apiKey) return { error: 'Add your Anthropic API key to finish signing in — you only do this once.', needKey: true };
     const k = await checkKey(apiKey); if (k.error) return { error: k.error, needKey: true };
-    u.key = encKey(k.key); writeUsers(users);
+    u.key = encKey(k.key); u.engine = 'key'; writeUsers(users);
   }
   return startSession(u);
 });
-ipcMain.handle('auth:logout', () => { const s = loadSettings(); delete s.session; delete s.key; saveSettings(s); return true; });
+ipcMain.handle('auth:logout', () => { const s = loadSettings(); delete s.session; delete s.key; delete s.engine; saveSettings(s); return true; });
+ipcMain.handle('engine:get', () => loadSettings().engine || 'key');
+ipcMain.handle('engine:set', (_e, eng) => {
+  if (!['key', 'claude', 'chatgpt'].includes(eng)) return false;
+  const s = loadSettings(); s.engine = eng; saveSettings(s);
+  const users = readUsers(); if (s.session && users[s.session]) { users[s.session].engine = eng; writeUsers(users); }
+  return true;
+});
 
 // ---------- Skills (bundled, installed into ~/.claude/skills so the engine loads them) ----------
 const SKILL_SRC = path.join(__dirname, 'skills');
@@ -198,7 +209,13 @@ ipcMain.handle('settings:key', (_e, key) => {
   return true;
 });
 ipcMain.handle('account:status', async () => {
-  if (getApiKey()) return { ok: true, how: 'API key' };
+  const eng = loadSettings().engine || 'key';
+  if (eng === 'chatgpt') {
+    const r = await sh('codex login status < /dev/null');
+    if (/command not found|not found: codex/i.test(r.out)) return { ok: false, how: 'ChatGPT', missing: true };
+    return /logged in/i.test(r.out) && !/not logged in/i.test(r.out) ? { ok: true, how: 'ChatGPT plan' } : { ok: false, how: 'ChatGPT' };
+  }
+  if (eng === 'key' && getApiKey()) return { ok: true, how: 'API key' };
   const r = await sh('claude -p "reply with: ok" --max-turns 1 < /dev/null');
   if (/not logged in|\/login|authentication|invalid api key/i.test(r.out)) return { ok: false };
   return { ok: r.ok, how: 'Claude account', out: r.out.slice(-200) };
@@ -283,8 +300,37 @@ ipcMain.handle('account:login', () => {
   setTimeout(() => finish(false, 'Sign-in timed out.'), 10 * 60e3);
   return true;
 });
+let gptLogin;
+ipcMain.handle('chatgpt:login', async () => {
+  if (gptLogin) { try { gptLogin.kill(); } catch {} }
+  send('login:status', 'Preparing the ChatGPT engine…');
+  const has = await sh('command -v codex');
+  if (!has.ok) {
+    send('login:status', 'Installing the ChatGPT engine (one time, ~30 s)…');
+    const r = await sh('npm install -g @openai/codex 2>&1');
+    if (!r.ok) { send('login:done', { ok: false, msg: 'Could not install the ChatGPT engine: ' + r.out.trim().split('\n').pop() }); return false; }
+  }
+  send('login:status', 'Opening ChatGPT sign-in…');
+  const p = gptLogin = spawn(process.env.SHELL || '/bin/zsh', ['-lc', 'codex login'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: '/usr/bin/true' } });
+  let buf = '', opened = false;
+  const on = (d) => {
+    buf += stripAnsi(d.toString());
+    const m = /(https:\/\/auth\.openai\.com\/oauth\/authorize\S+)/.exec(buf);
+    if (m && !opened) { opened = true; send('auth:open', { url: m[1], title: 'Sign in to ChatGPT' }); }
+  };
+  p.stdout.on('data', on); p.stderr.on('data', on);
+  p.on('exit', async (code) => {
+    gptLogin = null; send('auth:close');
+    const st = await sh('codex login status < /dev/null');
+    const ok = /logged in/i.test(st.out) && !/not logged in/i.test(st.out);
+    if (ok && win && !win.isDestroyed()) { win.show(); app.focus({ steal: true }); }
+    send('login:done', { ok, msg: ok ? '' : 'ChatGPT sign-in did not finish.' });
+  });
+  setTimeout(() => { if (gptLogin) gptLogin.kill(); }, 10 * 60e3);
+  return true;
+});
 ipcMain.handle('account:code', (_e, code) => { if (loginProc) loginProc.stdin.write(String(code).trim() + '\r'); return !!loginProc; });
-ipcMain.handle('account:cancel', () => { if (loginProc) loginProc.kill(); if (loginWin && !loginWin.isDestroyed()) loginWin.close(); return true; });
+ipcMain.handle('account:cancel', () => { if (gptLogin) gptLogin.kill(); if (loginProc) loginProc.kill(); if (loginWin && !loginWin.isDestroyed()) loginWin.close(); return true; });
 // ---------- MCP servers (managed through the engine) ----------
 async function mcpList() {
   const r = await sh('claude mcp list < /dev/null');
@@ -434,6 +480,7 @@ ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins, mode, userNa
   const sysFull = sys + (userName ? `\nThe user's name is ${userName}.` : '') + (chat
     ? '\n\nMODE: CHAT / PLAN. Do NOT create, edit or delete any files and do not run commands. Talk with the user like a thoughtful product partner: ask clarifying questions when useful, suggest ideas, and when ready write a clear numbered build plan (pages, features, design, files). End by asking if they want to build it.'
     : '\n\nMODE: BUILD. If an earlier plan was agreed in this conversation, follow it.');
+  if ((st.engine || 'key') === 'chatgpt') return runChatGPT({ cwd, message, chat, sysFull });
   const cmd = 'claude -p "$NOVA_MSG" --output-format stream-json --verbose ' + (chat
     ? `--disallowedTools "Write Edit MultiEdit NotebookEdit Bash" --allowedTools "Skill Read Glob Grep WebFetch WebSearch ${mcpTools}" `
     : '--permission-mode acceptEdits ') + (chat ? '' :
@@ -459,6 +506,40 @@ ipcMain.on('agent:run', async (_e, { cwd, message, resume, plugins, mode, userNa
   });
 });
 
+// ChatGPT engine: OpenAI's Codex CLI signed in with the user's ChatGPT plan. Its JSON events are
+// translated into the same shape the Claude engine emits, so the chat, steps and preview work unchanged.
+function runChatGPT({ cwd, message, chat, sysFull }) {
+  const prompt = sysFull + '\n\n---\nUSER: ' + message;
+  const cmd = `codex exec --json --skip-git-repo-check -s ${chat ? 'read-only' : 'workspace-write'} -C "$NOVA_CWD" "$NOVA_MSG"`;
+  agent = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOVA_MSG: prompt, NOVA_CWD: cwd } });
+  const ev = (o) => send('agent:event', o);
+  const tool = (name, input) => ev({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } });
+  ev({ type: 'system', subtype: 'init' });
+  let buf = '', err = '', failed = '';
+  agent.stdout.on('data', d => {
+    buf += d; let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      const it = e.item || {};
+      if (e.type === 'item.completed' && (it.type === 'agent_message' || it.item_type === 'assistant_message') && (it.text || '').trim())
+        ev({ type: 'assistant', message: { content: [{ type: 'text', text: it.text }] } });
+      else if (e.type === 'item.completed' && it.type === 'file_change')
+        (it.changes || []).forEach(c => tool(c.kind === 'add' ? 'Write' : 'Edit', { file_path: path.resolve(cwd, c.path || '') }));
+      else if (e.type === 'item.started' && it.type === 'command_execution') tool('Bash', { command: it.command });
+      else if (e.type === 'item.started' && it.type === 'web_search') tool('WebSearch', { query: it.query });
+      else if (e.type === 'turn.failed' || e.type === 'error') failed = (e.error && e.error.message) || e.message || 'ChatGPT hit an error.';
+    }
+  });
+  agent.stderr.on('data', d => { err += d; });
+  agent.on('close', code => {
+    agent = null;
+    const missing = /command not found|not found: codex/.test(err) || code === 127;
+    const login = /not logged in|login|401|unauthorized/i.test(failed + err) && code !== 0;
+    if (failed && !login) ev({ type: 'result', is_error: true, result: failed });
+    send('agent:done', { code, missing, login, err: (failed || err).slice(-800), engine: 'chatgpt' });
+  });
+}
 app.on('web-contents-created', (_e, wc) => {
   if (wc.getType() !== 'webview') return;
   wc.setUserAgent(wc.getUserAgent().replace(/\s*(Electron|nova-code|Nova Code)\/[\d.]+/gi, ''));

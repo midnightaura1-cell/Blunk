@@ -402,14 +402,30 @@ $('#model-pill').onclick = () => openSettings('model');
 
 // account
 async function refreshAccount() {
+  if (typeof paintEngine === 'function') paintEngine();
   const el = $('#acct-status'); el.textContent = 'checking the engine…'; el.classList.remove('ok');
   const st = await N.accountStatus();
-  el.textContent = st.ok ? `Signed in ✓ (${st.how}) — Nova is ready to build` : 'Not signed in — click "Sign in with Claude", or paste an API key below';
+  el.textContent = st.ok ? `Connected ✓ (${st.how}) — Nova is ready to build` : st.missing ? 'Not installed yet — click Sign in and Nova sets it up' : 'Not connected yet — click Sign in';
   el.classList.toggle('ok', st.ok); $('#heart').classList.toggle('alive', st.ok);
   setState(st.ok ? 'awake · listening' : 'awake · needs sign-in');
   return st;
 }
-$('#acct-login').onclick = () => { N.login(); $('#acct-status').textContent = 'Signing in…'; say('Connecting your Claude account…'); };
+async function engineSignIn() {
+  const eng = await N.engine();
+  if (eng === 'key') { openSettings('acct'); return; }
+  $('#acct-status').textContent = 'Signing in…';
+  say(eng === 'chatgpt' ? 'Connecting your ChatGPT account — sign in in the window that opens. No credits are used; it runs on your ChatGPT plan.' : 'Connecting your Claude account — sign in in the window that opens. No credits are used; it runs on your Claude plan.');
+  eng === 'chatgpt' ? N.gptLogin() : N.login();
+}
+$('#acct-login').onclick = engineSignIn;
+async function paintEngine() {
+  const eng = await N.engine();
+  document.querySelectorAll('#st-eng button').forEach(b => b.classList.toggle('on', b.dataset.e === eng));
+  $('#acct-login').classList.toggle('hidden', eng === 'key');
+  document.querySelectorAll('#t-acct .card.col').forEach(c => c.classList.toggle('hidden', eng !== 'key'));
+  const pill = $('#model-pill'); if (pill && eng === 'chatgpt') pill.textContent = '◈ ChatGPT';
+}
+document.querySelectorAll('#st-eng button').forEach(b => b.onclick = async () => { await N.setEngine(b.dataset.e); await paintEngine(); const st = await refreshAccount(); if (!st.ok && b.dataset.e !== 'key') engineSignIn(); });
 $('#acct-check').onclick = refreshAccount;
 $('#acct-save').onclick = async () => { const k = $('#acct-key').value.trim(); if (!k) return; await N.setKey(k); $('#acct-key').value = ''; refreshAccount(); };
 $('#acct-clear').onclick = async () => { await N.setKey(''); refreshAccount(); };
@@ -472,8 +488,8 @@ N.on('agent:done', ({ login }) => {
   if (!login) return;
   hideTyping(); $('#heart').classList.remove('alive'); setState('awake · needs sign-in');
   const c = document.createElement('div'); c.className = 'login-card';
-  c.innerHTML = '<b>✦ I need to sign in before I can build</b><p>Your Anthropic API key is missing or not working. Add it once and I\'m ready.</p><div class="row2"><button class="pill">Add API key</button></div>';
-  c.querySelector('button').onclick = () => openSettings('acct');
+  c.innerHTML = '<b>✦ I need to sign in before I can build</b><p>My AI engine isn\'t connected yet. Connect it once and I\'m ready.</p><div class="row2"><button class="pill">Connect now</button></div>';
+  c.querySelector('button').onclick = () => engineSignIn();
   chat.appendChild(c); chat.scrollTop = chat.scrollHeight;
 });
 updateModelPill();
@@ -510,11 +526,18 @@ function setAuthMode(m) {
   $('#a-go').textContent = m === 'up' ? 'Create account' : 'Sign in';
   $('#auth-sub').textContent = m === 'up' ? 'Create your Nova account — it takes 10 seconds.' : 'Welcome back. Sign in to start building.';
   $('#a-pw').autocomplete = m === 'up' ? 'new-password' : 'current-password';
-  if (typeof showKeyField === 'function') showKeyField(m === 'up' || S.needKey);
+  if (typeof pickAuthEngine === 'function') pickAuthEngine(S.authEngine);
   $('#a-err').textContent = ''; (m === 'up' ? $('#a-name') : $('#a-email')).focus();
 }
 document.querySelectorAll('.auth-tabs button').forEach(b => b.onclick = () => setAuthMode(b.dataset.a));
-function showKeyField(on) { $('#a-key-f').classList.toggle('hidden', !on); $('#a-key-note').classList.toggle('hidden', !on); if (on && authMode === 'in') $('#a-key').focus(); }
+S.authEngine = localStorage.getItem('nova:engine') || 'claude';
+function pickAuthEngine(e) {
+  S.authEngine = e; localStorage.setItem('nova:engine', e);
+  document.querySelectorAll('#a-eng button').forEach(b => b.classList.toggle('on', b.dataset.e === e));
+  showKeyField(e === 'key');
+}
+document.querySelectorAll('#a-eng button').forEach(b => b.onclick = () => pickAuthEngine(b.dataset.e));
+function showKeyField(on) { on = on && S.authEngine === 'key'; $('#a-key-f').classList.toggle('hidden', !on); $('#a-key-note').classList.toggle('hidden', !on); if (on && authMode === 'in') $('#a-key').focus(); }
 $('#a-getkey').onclick = (e) => { e.preventDefault(); N.openSafari('https://console.anthropic.com/settings/keys'); };
 $('#a-eye').onclick = () => { const p = $('#a-pw'); p.type = p.type === 'password' ? 'text' : 'password'; $('#a-eye').textContent = p.type === 'password' ? 'show' : 'hide'; };
 $('#a-pw').addEventListener('input', () => {
@@ -526,7 +549,7 @@ $('#a-pw').addEventListener('input', () => {
 function authError(msg) { const e = $('#a-err'); e.textContent = msg; e.classList.remove('shake'); void e.offsetWidth; e.classList.add('shake'); }
 $('#auth-form').onsubmit = async (e) => {
   e.preventDefault(); const go = $('#a-go'); go.disabled = true;
-  const data = { name: $('#a-name').value, email: $('#a-email').value, password: $('#a-pw').value, apiKey: $('#a-key').value.trim() };
+  const data = { name: $('#a-name').value, email: $('#a-email').value, password: $('#a-pw').value, apiKey: S.authEngine === 'key' ? $('#a-key').value.trim() : '', engine: S.authEngine };
   go.textContent = 'Checking…';
   const r = authMode === 'up' ? await N.register(data) : await N.signIn(data);
   go.disabled = false; setAuthMode(authMode);
@@ -539,6 +562,7 @@ function enterApp(user, isNew) {
   S.user = user; $('#a-pw').value = '';
   $('#auth').classList.add('gone'); setTimeout(() => $('#auth').classList.add('hidden'), 650);
   fillProfile(); setMode(S.mode); wake();
+  setTimeout(async () => { const st = await refreshAccount(); if (!st.ok) engineSignIn(); }, 1800);
   if (isNew) setTimeout(() => say(`Welcome to Nova Code, ${user.name.split(' ')[0]}! Try 💬 Chat to plan an idea together, then hit ⚒ Build this plan.`), 5500);
 }
 function fillProfile() {

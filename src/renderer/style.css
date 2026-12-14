@@ -387,3 +387,13 @@ details.adv[open] summary{margin-bottom:12px;color:#fff}
 @keyframes sweep{to{background-position:-200% 0}}
 #as-view{position:relative;inset:auto;flex:1;width:100%;height:auto;min-height:0;background:#fff}
 .as-foot{font-size:11px;color:#777;padding:8px 12px;border-top:1px solid #222;text-align:center}
+
+/* engine picker */
+.eng-pick{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:4px 0 12px}
+.eng-pick .eng-l{grid-column:1/-1;font-size:11px;color:#888;letter-spacing:.04em}
+.eng-pick button{background:#0b0b0b;border:1px solid #333;border-radius:10px;padding:9px 8px;text-align:left;color:#fff;transition:.15s}
+.eng-pick button b{display:block;font-size:12px;font-weight:600}
+.eng-pick button small{display:block;font-size:10px;color:#888;margin-top:2px}
+.eng-pick button:hover{border-color:#777}
+.eng-pick button.on{background:#fff;color:#000;border-color:#fff}.eng-pick button.on small{color:#555}
+.eng-pick.set{margin:12px 0}
