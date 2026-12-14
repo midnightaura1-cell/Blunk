@@ -332,40 +332,68 @@ ipcMain.handle('mcp:auth', async (_e, name) => {
   const st = { key: false, trust: false, mcp: false, pick: false, auth: false, url: false };
   let buf = '', done = false, idle;
   const k = (t, d = 0) => setTimeout(() => { try { p.stdin.write(t); } catch {} }, d);
+  let log = '', lastStep = 'starting', progressAt = Date.now();
+  const logFile = path.join(PROJECTS, '.nova-logs', `connect-${name}.txt`);
+  try { fs.unlinkSync(logFile + '.live'); } catch {}
   const end = (ok, msg) => {
-    if (done) return; done = true; clearInterval(poll); clearTimeout(idle);
+    if (done) return; done = true; clearInterval(poll); clearTimeout(idle); clearInterval(watchdog);
+    try { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.writeFileSync(logFile, `step: ${lastStep}\nresult: ${ok}\n${msg || ''}\n\n${log.slice(-20000)}`); } catch {}
+    if (!ok) msg = (msg || 'Couldn\'t finish.') + ` (stopped at: ${lastStep})`;
     k('\x1b'); k('\x03', 300); k('\x03', 600); setTimeout(() => { try { p.kill(); } catch {} }, 1200);
     if (ok && win && !win.isDestroyed()) { win.show(); app.focus({ steal: true }); }
-    send('auth:close'); send('app:auth', { name, ok, msg });
+    send('auth:close');
+    if (ok) setTimeout(async () => { const l = (await mcpList()).find(x => x.name === name); const good = l && !/auth|sign-in|fail/i.test(l.status);
+      send('app:auth', { name, ok: good, msg: good ? '' : 'Signed in, but the app still says it needs sign-in. Try once more.', log: logFile }); }, 2500);
+    else send('app:auth', { name, ok, msg, log: logFile });
   };
   const poll = setInterval(() => {
     let u; try { u = fs.readFileSync(urlFile, 'utf8').trim(); } catch { return; }
     if (!/^https:\/\//.test(u) || st.url) return;
-    st.url = true; try { fs.unlinkSync(urlFile); } catch {}
+    st.url = true; lastStep = 'waiting for you to sign in'; progressAt = Date.now(); try { fs.unlinkSync(urlFile); } catch {}
     send('app:auth', { name, waiting: true }); send('auth:open', { url: u, title: 'Sign in to ' + name.charAt(0).toUpperCase() + name.slice(1) });
   }, 400);
+  const mark = (x) => { lastStep = x; progressAt = Date.now(); };
   const step = () => {
     const t = buf;
-    if (!st.key && /use this API key/i.test(t)) { st.key = true; buf = ''; k('\x1b[A', 100); k('\r', 500); return; }
-    if (!st.trust && /trust this folder/i.test(t)) { st.trust = true; buf = ''; k('\x1b[B', 100); k('\r', 500); return; }
-    if (!st.mcp && /for shortcuts|❯\s*$/m.test(t)) { st.mcp = true; buf = ''; k('/mcp', 200); k('\r', 900); return; }
+    if (!st.key && /use this API key/i.test(t)) { st.key = true; mark('api key question'); buf = ''; k('\x1b[A', 100); k('\r', 500); return; }
+    if (!st.trust && /trust this folder/i.test(t)) { st.trust = true; mark('folder trust'); buf = ''; k('\x1b[B', 100); k('\r', 500); return; }
+    if (!st.mcp && /for shortcuts|❯\s*$/m.test(t)) { st.mcp = true; mark('opening connections'); buf = ''; k('/mcp', 200); k('\r', 900); return; }
     if (st.mcp && !st.pick && /to navigate/i.test(t)) {
       const order = servers.map(n => [n, t.search(new RegExp('[⚠✔✓✗◯·]\\s*' + n.replace(/[.-]/g, '\\$&') + '\\b'))]).filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1]).map(x => x[0]);
       const i = order.indexOf(name); if (i < 0) return;
-      st.pick = true; buf = '';
+      st.pick = true; buf = ''; mark('choosing ' + name);
       for (let j = 0; j < i; j++) k('\x1b[B', 100 + j * 150);
       k('\r', 300 + i * 150); return;
     }
     if (st.pick && !st.auth && /authenticate/i.test(t)) {
-      st.auth = true; buf = '';
+      st.auth = true; buf = ''; mark('starting sign-in');
       const opts = /❯\s*(Re-?authenticate|Authenticate)/i.test(t);
       if (!opts && /clear authentication/i.test(t)) return end(true, 'already');
       k('\r', 200); return;
     }
-    if (st.auth && /(authentication successful|successfully authenticated|connected to|✔\s*connected)/i.test(t)) return end(true);
+    // any other pop-up screen before we reach the connections list: accept its default
+    if (!st.mcp && /enter to confirm|press enter to continue/i.test(t)) { buf = ''; k('\r', 200); }
   };
+  let checking = false, lastCheck = 0;
+  const watchdog = setInterval(async () => {
+    if (st.url) {                                          // user is signing in — also poll the real status
+      if (checking || Date.now() - lastCheck < 6000) return; checking = true; lastCheck = Date.now();
+      const l = (await mcpList().catch(() => [])).find(x => x.name === name); checking = false;
+      if (l && !/auth|sign-in|fail|✗/i.test(l.status)) end(true);
+      return;
+    }                                    // user is signing in — give them time
+    if (Date.now() - progressAt > 25000) end(false, 'The engine got stuck before the sign-in page.');
+  }, 2000);
   const onData = (d) => {
-    buf = (buf + stripAnsi(d.toString())).slice(-6000);
+    const c = stripAnsi(d.toString()); log += c; buf = (buf + c).slice(-6000);
+    try { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile + '.live', c); } catch {}
+    // the waiting screen animates non-stop, so check for the result on every update (not only when quiet)
+    if (st.url && !done) {
+      const tail = buf.slice(-1500);
+      const bad = /✘\s*([^\n❯]{5,200})/.exec(tail);
+      if (bad) return end(false, 'The app said: ' + bad[1].replace(/\s+/g, ' ').trim());
+      if (/(authentication successful|successfully authenticated|connected to \w|status:\s*[✔✓]\s*connected)/i.test(tail)) return end(true);
+    }
     clearTimeout(idle); idle = setTimeout(step, 700);
   };
   p.stdout.on('data', onData); p.stderr.on('data', onData);
@@ -373,6 +401,7 @@ ipcMain.handle('mcp:auth', async (_e, name) => {
   setTimeout(() => end(false, 'Timed out waiting for approval.'), 5 * 60e3);
   return { ok: true };
 });
+ipcMain.handle('mcp:log', (_e, f) => { try { return fs.readFileSync(f, 'utf8').slice(-6000); } catch { return ''; } });
 ipcMain.handle('mcp:auth-cancel', () => { if (appAuth) appAuth.kill(); return true; });
 ipcMain.handle('engineCheck', () => new Promise(res => {
   const p = spawn(process.env.SHELL || '/bin/zsh', ['-lc', 'command -v claude']);

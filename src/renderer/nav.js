@@ -69,7 +69,17 @@
     if (e.waiting) { say(`Sign in to ${t} in the window that just opened — it closes by itself once you're linked.`); return; }
     pending = null;
     if (e.ok) { say(`${t} is connected ✓ I can use it in every build now.`); figmaRefresh(); }
-    else if (e.msg) say(`${t}: ${e.msg}`);
+    else if (e.msg) {
+      say(`${t} didn't connect: ${e.msg}`);
+      if (e.log) setTimeout(async () => {
+        const txt = await N.mcpLog(e.log);
+        const c = document.createElement('div'); c.className = 'msg nova login-card';
+        c.innerHTML = '<b>Connection details</b><small>Copy this and send it to Claude so it can fix the connection.</small><pre style="white-space:pre-wrap;max-height:180px;overflow:auto;font-size:11px;background:#000;border:1px solid #333;border-radius:8px;padding:8px"></pre><div class="row2"><button class="pill">Copy details</button></div>';
+        c.querySelector('pre').textContent = txt.trim().slice(-2500);
+        const b = c.querySelector('button'); b.onclick = () => { navigator.clipboard.writeText(txt); b.textContent = 'Copied ✓'; };
+        if (document.querySelector('#v-integ.on')) $('#apps').before(c); else { $('#chat').appendChild(c); $('#chat').scrollTop = 1e9; }
+      }, 1200);
+    }
     renderApps();
   });
 
