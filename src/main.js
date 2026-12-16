@@ -6,6 +6,17 @@ const os = require('os');
 const { spawn } = require('child_process');
 const novaEngine = require('./engine');
 
+// ---------- built-in Node.js ----------
+// Nova ships its own Node.js (bundled at build time). Every command Nova runs — the ChatGPT engine,
+// app connections, npm/npx — uses it first, and global installs go to Nova's own folder (no admin rights).
+const NODE_DIR = app.isPackaged ? path.join(process.resourcesPath, 'node') : path.join(__dirname, '..', 'runtime', 'node');
+const NPM_HOME = path.join(app.getPath('userData'), 'npm-global');
+const hasNode = fs.existsSync(path.join(NODE_DIR, 'bin', 'node'));
+const EXTRA_PATH = [...(hasNode ? [path.join(NODE_DIR, 'bin')] : []), path.join(NPM_HOME, 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
+const shellEnv = () => ({ NPM_CONFIG_PREFIX: NPM_HOME });
+// login shells can rewrite PATH from the user's profile, so put Nova's paths in front inside the command itself
+const withNova = (cmd) => `export PATH=${EXTRA_PATH.map(p => "'" + p.replace(/'/g, "'\\''") + "'").join(':')}:"$PATH"; export NPM_CONFIG_PREFIX='${NPM_HOME.replace(/'/g, "'\\''")}'; ${cmd}`;
+
 let win, watcher, agent;
 // ---------- settings (model, API key encrypted with macOS Keychain via safeStorage) ----------
 const SETTINGS = () => path.join(app.getPath('userData'), 'nova-settings.json');
@@ -190,7 +201,7 @@ ipcMain.handle('openSafari', (_e, url) => {
   if (process.platform === 'darwin') spawn('open', ['-a', 'Safari', url]); else shell.openExternal(url);
 });
 // ---------- Figma (official Figma MCP server, plugged into the engine) ----------
-const sh = (cmd) => new Promise(res => { let out = ''; const p = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { stdio: ['ignore', 'pipe', 'pipe'] });
+const sh = (cmd) => new Promise(res => { let out = ''; const p = spawn(process.env.SHELL || '/bin/zsh', ['-lc', withNova(cmd)], { stdio: ['ignore', 'pipe', 'pipe'] });
   p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d); p.on('close', c => res({ ok: c === 0, out })); p.on('error', e => res({ ok: false, out: String(e) })); });
 ipcMain.handle('figma:status', async () => {
   const l = (await mcpList()).find(x => x.name === 'figma');
@@ -232,7 +243,7 @@ ipcMain.handle('chatgpt:login', async () => {
   const inst = await ensureCodex((t) => send('login:status', t));
   if (!inst.ok) { send('login:done', { ok: false, msg: inst.msg }); return false; }
   send('login:status', 'Opening ChatGPT sign-in…');
-  const p = gptLogin = spawn(process.env.SHELL || '/bin/zsh', ['-lc', 'codex login'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: '/usr/bin/true' } });
+  const p = gptLogin = spawn(process.env.SHELL || '/bin/zsh', ['-lc', withNova('codex login')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: '/usr/bin/true' } });
   let buf = '', opened = false;
   const on = (d) => {
     buf += stripAnsi(d.toString());
@@ -264,7 +275,7 @@ function connectFlow(name, cmd) {
   // runs `codex mcp add|login`; its sign-in link opens in Nova's panel; the result comes back as app:auth
   if (appAuth) { try { appAuth.kill(); } catch {} }
   return new Promise(resolve => {
-    const p = appAuth = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: '/usr/bin/true' } });
+    const p = appAuth = spawn(process.env.SHELL || '/bin/zsh', ['-lc', withNova(cmd)], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: '/usr/bin/true' } });
     let out = '', opened = false;
     const on = (d) => { out += stripAnsi(d.toString()); const m = /(https:\/\/\S+authori[sz]e\S*|https:\/\/\S+oauth\S*)/i.exec(out);
       if (m && !opened) { opened = true; send('app:auth', { name, waiting: true }); send('auth:open', { url: m[1], title: 'Sign in to ' + name.charAt(0).toUpperCase() + name.slice(1) }); resolve({ ok: true, waiting: true }); } };
@@ -345,7 +356,7 @@ function runNova({ cwd, message, chat, sysFull, resume }) {
 function runChatGPT({ cwd, message, chat, sysFull }) {
   const prompt = sysFull + '\n\n---\nUSER: ' + message;
   const cmd = `codex exec --json --skip-git-repo-check -s ${chat ? 'read-only' : 'workspace-write'} -C "$NOVA_CWD" "$NOVA_MSG"`;
-  agent = spawn(process.env.SHELL || '/bin/zsh', ['-lc', cmd], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOVA_MSG: prompt, NOVA_CWD: cwd } });
+  agent = spawn(process.env.SHELL || '/bin/zsh', ['-lc', withNova(cmd)], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOVA_MSG: prompt, NOVA_CWD: cwd } });
   const ev = (o) => send('agent:event', o);
   const tool = (name, input) => ev({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } });
   ev({ type: 'system', subtype: 'init' });
